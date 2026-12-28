@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.design.LocalNivoraConfig
 import com.example.core.design.NivoraRadius
 import com.example.core.design.NivoraSpacing
 import com.example.core.design.NivoraTheme
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
+            val perfProfile by vm.performanceProfile.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val useDark = when (settings.themeMode) {
                 ThemeMode.DARK -> true
@@ -129,7 +131,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            NivoraTheme(darkTheme = useDark) {
+            NivoraTheme(
+                darkTheme = useDark,
+                enableGlassBlur = perfProfile.enableGlassBlur,
+                useHeavyShadows = perfProfile.useHeavyShadows,
+                useScaleTransitions = perfProfile.useScaleTransitions,
+                compactCardDraw = perfProfile.compactCardDraw,
+                transitionDurationMs = perfProfile.transitionDurationMs,
+                refreshRateHz = perfProfile.specs.refreshRateHz
+            ) {
                 NivoraAppRoot(vm = vm)
             }
         }
@@ -137,6 +147,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        vm.refreshPerformanceProfile()
         vm.resumeActiveWebView()
     }
 
@@ -212,6 +223,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
     val partnerItems by vm.partnerItems.collectAsStateWithLifecycle()
     val partnerLoading by vm.partnerLoading.collectAsStateWithLifecycle()
     val partnerError by vm.partnerError.collectAsStateWithLifecycle()
+    val perfProfile by vm.performanceProfile.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var currentUser by remember { mutableStateOf(FirebaseAvailability.currentUserOrNull()) }
@@ -289,6 +301,9 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        val visualConfig = LocalNivoraConfig.current
+        val animDuration = visualConfig.transitionDurationMs
+        val useScale = visualConfig.useScaleTransitions
         val emphasizedDecel = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
         val emphasizedAccel = remember { CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f) }
         AnimatedContent(
@@ -300,48 +315,50 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
 
                 val transform = when {
                     enteringTabSwitcher -> {
-                        (fadeIn(tween(240, easing = emphasizedDecel)) +
-                            scaleIn(
-                                initialScale = 0.94f,
-                                animationSpec = tween(280, easing = emphasizedDecel)
-                            )) togetherWith
-                            (fadeOut(tween(180, easing = emphasizedAccel)) +
-                                scaleOut(
-                                    targetScale = 1.03f,
-                                    animationSpec = tween(200, easing = emphasizedAccel)
-                                ))
+                        val enter = if (useScale) {
+                            fadeIn(tween(animDuration, easing = emphasizedDecel)) +
+                                scaleIn(
+                                    initialScale = 0.95f,
+                                    animationSpec = tween(animDuration + 30, easing = emphasizedDecel)
+                                )
+                        } else {
+                            fadeIn(tween(animDuration, easing = emphasizedDecel))
+                        }
+                        val exit = fadeOut(tween((animDuration * 0.75f).toInt(), easing = emphasizedAccel))
+                        enter togetherWith exit
                     }
                     leavingTabSwitcher && targetState == AppDestination.BROWSER -> {
-                        (fadeIn(tween(220, easing = emphasizedDecel)) +
-                            scaleIn(
-                                initialScale = 1.03f,
-                                animationSpec = tween(260, easing = emphasizedDecel)
-                            )) togetherWith
-                            (fadeOut(tween(170, easing = emphasizedAccel)) +
-                                scaleOut(
-                                    targetScale = 0.94f,
-                                    animationSpec = tween(190, easing = emphasizedAccel)
-                                ))
+                        val enter = if (useScale) {
+                            fadeIn(tween(animDuration, easing = emphasizedDecel)) +
+                                scaleIn(
+                                    initialScale = 1.025f,
+                                    animationSpec = tween(animDuration + 20, easing = emphasizedDecel)
+                                )
+                        } else {
+                            fadeIn(tween(animDuration, easing = emphasizedDecel))
+                        }
+                        val exit = fadeOut(tween((animDuration * 0.7f).toInt(), easing = emphasizedAccel))
+                        enter togetherWith exit
                     }
                     goingBackToBrowser -> {
                         (slideInHorizontally(
-                            animationSpec = tween(280, easing = emphasizedDecel),
-                            initialOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() }
-                        ) + fadeIn(tween(220, easing = emphasizedDecel))) togetherWith
+                            animationSpec = tween(animDuration + 30, easing = emphasizedDecel),
+                            initialOffsetX = { fullWidth -> -(fullWidth * 0.10f).toInt() }
+                        ) + fadeIn(tween(animDuration, easing = emphasizedDecel))) togetherWith
                             (slideOutHorizontally(
-                                animationSpec = tween(240, easing = emphasizedAccel),
-                                targetOffsetX = { fullWidth -> (fullWidth * 0.22f).toInt() }
-                            ) + fadeOut(tween(180, easing = emphasizedAccel)))
+                                animationSpec = tween(animDuration, easing = emphasizedAccel),
+                                targetOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+                            ) + fadeOut(tween((animDuration * 0.75f).toInt(), easing = emphasizedAccel)))
                     }
                     else -> {
                         (slideInHorizontally(
-                            animationSpec = tween(300, easing = emphasizedDecel),
-                            initialOffsetX = { fullWidth -> (fullWidth * 0.22f).toInt() }
-                        ) + fadeIn(tween(240, easing = emphasizedDecel))) togetherWith
+                            animationSpec = tween(animDuration + 40, easing = emphasizedDecel),
+                            initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+                        ) + fadeIn(tween(animDuration, easing = emphasizedDecel))) togetherWith
                             (slideOutHorizontally(
-                                animationSpec = tween(240, easing = emphasizedAccel),
-                                targetOffsetX = { fullWidth -> -(fullWidth * 0.10f).toInt() }
-                            ) + fadeOut(tween(160, easing = emphasizedAccel)))
+                                animationSpec = tween(animDuration, easing = emphasizedAccel),
+                                targetOffsetX = { fullWidth -> -(fullWidth * 0.08f).toInt() }
+                            ) + fadeOut(tween((animDuration * 0.7f).toInt(), easing = emphasizedAccel)))
                     }
                 }
                 transform.using(SizeTransform(clip = false))
@@ -495,6 +512,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             AppDestination.SETTINGS -> {
                 SettingsScreen(
                     settings = settings,
+                    perfProfile = perfProfile,
                     currentUser = currentUser,
                     userRole = userRole,
                     gamblingWhitelist = gamblingWhitelist,
@@ -506,6 +524,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     onSetThemeMode = vm::setThemeMode,
                     onSetFontScale = vm::setFontScale,
                     onSetDesktopMode = vm::setDesktopMode,
+                    onSetPerformanceMode = vm::setPerformanceMode,
                     onToggleGamblingProtection = vm::toggleGamblingProtection,
                     onRemoveGamblingWhitelist = vm::removeGamblingWhitelistDomain,
                     onClearGamblingLogs = vm::clearGamblingLogs,

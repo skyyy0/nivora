@@ -451,6 +451,10 @@ class NivoraRepository(
         preferences.setGamblingProtectionEnabled(enabled)
     }
 
+    suspend fun setPerformanceMode(modeName: String) {
+        preferences.setPerformanceMode(modeName)
+    }
+
     suspend fun setLastUpdateCheckAt(epochMillis: Long) {
         preferences.setLastUpdateCheckAt(epochMillis)
     }

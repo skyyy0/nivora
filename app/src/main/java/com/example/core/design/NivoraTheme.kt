@@ -128,7 +128,12 @@ private val NivoraDarkColorScheme = darkColorScheme(
 
 data class NivoraVisualConfig(
     val isDark: Boolean = true,
-    val enableGlassBlur: Boolean = true
+    val enableGlassBlur: Boolean = false,
+    val useHeavyShadows: Boolean = false,
+    val useScaleTransitions: Boolean = true,
+    val compactCardDraw: Boolean = false,
+    val transitionDurationMs: Int = 200,
+    val refreshRateHz: Int = 60
 )
 
 val LocalNivoraConfig = staticCompositionLocalOf { NivoraVisualConfig() }
@@ -136,14 +141,24 @@ val LocalNivoraConfig = staticCompositionLocalOf { NivoraVisualConfig() }
 @Composable
 fun NivoraTheme(
     darkTheme: Boolean = true,
-    enableGlassBlur: Boolean = true,
+    enableGlassBlur: Boolean = false,
+    useHeavyShadows: Boolean = false,
+    useScaleTransitions: Boolean = true,
+    compactCardDraw: Boolean = false,
+    transitionDurationMs: Int = 200,
+    refreshRateHz: Int = 60,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) NivoraDarkColorScheme else NivoraLightColorScheme
     CompositionLocalProvider(
         LocalNivoraConfig provides NivoraVisualConfig(
             isDark = darkTheme,
-            enableGlassBlur = enableGlassBlur
+            enableGlassBlur = enableGlassBlur,
+            useHeavyShadows = useHeavyShadows,
+            useScaleTransitions = useScaleTransitions,
+            compactCardDraw = compactCardDraw,
+            transitionDurationMs = transitionDurationMs,
+            refreshRateHz = refreshRateHz
         )
     ) {
         MaterialTheme(

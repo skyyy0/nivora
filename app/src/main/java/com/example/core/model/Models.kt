@@ -311,6 +311,7 @@ data class AppSettings(
     val defaultEngineId: String = "google",
     val perSiteEngineOverrides: Map<String, String> = emptyMap(),
     val gamblingProtectionEnabled: Boolean = true,
+    val performanceMode: String = "AUTO",
     val lastSyncAt: Long? = null,
     val lastUpdateCheckAt: Long? = null
 )

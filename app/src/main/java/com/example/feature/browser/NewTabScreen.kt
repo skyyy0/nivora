@@ -62,7 +62,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.design.AmbientWallpaperBackdrop
 import com.example.core.design.FloatingGlassBottomBar
@@ -119,7 +118,6 @@ fun NewTabScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
     var signInLoading by remember { mutableStateOf(false) }
     var loginPromptDismissed by rememberSaveable { mutableStateOf(false) }
 
@@ -350,7 +348,7 @@ fun NewTabScreen(
                                     signInLoading = true
                                     onGoogleSignInClicked(
                                         context = context,
-                                        credentialManager = credentialManager,
+                                        credentialManager = null,
                                         onAuthSuccess = {
                                             signInLoading = false
                                             onAuthChanged()

@@ -116,7 +116,7 @@ fun AmbientWallpaperBackdrop(
                     if (useRealBlur) {
                         Modifier
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .blur(12.dp)
+                            .blur(10.dp)
                     } else {
                         Modifier
                     }
@@ -151,6 +151,7 @@ fun LiquidGlassSurface(
     borderWidth: Dp = 1.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val compactDraw = LocalNivoraConfig.current.compactCardDraw
     val fillBrush = remember(fillColor) {
         Brush.verticalGradient(
             colors = listOf(
@@ -166,14 +167,16 @@ fun LiquidGlassSurface(
             .background(fillBrush)
             .border(borderStroke, shape),
         content = {
-            // Pantulan specular tipis di sisi atas
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth(0.86f)
-                    .height(1.dp)
-                    .background(NivoraColors.GlassSpecularHighlight)
-            )
+            if (!compactDraw) {
+                // Pantulan specular tipis di sisi atas (dilewati di mode Ringan untuk hemat overdraw GPU)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(0.86f)
+                        .height(1.dp)
+                        .background(NivoraColors.GlassSpecularHighlight)
+                )
+            }
             content()
         }
     )
@@ -521,6 +524,7 @@ fun FloatingCompactAddressBar(
     onNewTabClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val useHeavyShadows = LocalNivoraConfig.current.useHeavyShadows
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -530,7 +534,7 @@ fun FloatingCompactAddressBar(
         shape = RoundedCornerShape(NivoraRadius.Card),
         color = NivoraColors.GlassBarLightOverlay,
         border = BorderStroke(1.dp, NivoraColors.GlassSpecularHighlight),
-        shadowElevation = 4.dp
+        shadowElevation = if (useHeavyShadows) 4.dp else 1.dp
     ) {
         val animatedProgress by animateFloatAsState(
             targetValue = if (loading && progress in 1..99) (progress / 100f).coerceIn(0f, 1f) else 0f,

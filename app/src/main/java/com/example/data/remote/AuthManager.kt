@@ -10,11 +10,13 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -83,10 +85,10 @@ fun attemptAutoSignIn(
     }
 }
 
-/** Alur login interaktif Google Sign-In memakai GetSignInWithGoogleOption. */
+/** Alur login interaktif Google Sign-In memakai GetSignInWithGoogleOption dengan fallback GetGoogleIdOption. */
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager? = null,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
@@ -104,14 +106,32 @@ fun onGoogleSignInClicked(
         onAuthError("Konfigurasi OAuth Google Sign-In belum lengkap (default_web_client_id tidak ditemukan).")
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
+    val cm = credentialManager ?: CredentialManager.create(activity)
+    val primaryRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(GetSignInWithGoogleOption.Builder(serverClientId = clientId).build())
         .build()
 
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = try {
+                cm.getCredential(activity, primaryRequest).credential
+            } catch (e: Exception) {
+                if (e is NoCredentialException || e is GetCredentialUnsupportedException) {
+                    Log.w(TAG, "Primary Google Sign-In option failed (${e.javaClass.simpleName}), trying GetGoogleIdOption fallback.")
+                    val fallbackRequest = GetCredentialRequest.Builder()
+                        .addCredentialOption(
+                            GetGoogleIdOption.Builder()
+                                .setFilterByAuthorizedAccounts(false)
+                                .setServerClientId(clientId)
+                                .setAutoSelectEnabled(false)
+                                .build()
+                        )
+                        .build()
+                    cm.getCredential(activity, fallbackRequest).credential
+                } else {
+                    throw e
+                }
+            }
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -124,13 +144,31 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credential available on device: ${e.message}", e)
-            onAuthError("Tidak ada akun Google tersedia. Tambahkan akun Google di perangkat atau cek SHA-1 di Firebase Console.")
+            onAuthError("Akun Google tidak ditemukan atau SHA-1 APK belum cocok di Firebase Console.")
+        } catch (e: FirebaseAuthException) {
+            Log.e(TAG, "FirebaseAuth error: ${e.errorCode} - ${e.message}", e)
+            val friendly = when (e.errorCode) {
+                "ERROR_OPERATION_NOT_ALLOWED" ->
+                    "Login Google belum diaktifkan di Firebase Console (Authentication → Sign-in method → Google)."
+                "ERROR_INVALID_CREDENTIAL" ->
+                    "Token Google tidak valid. Pastikan SHA-1 & Web Client ID cocok dengan google-services.json."
+                "ERROR_USER_DISABLED" ->
+                    "Akun Google ini dinonaktifkan pada proyek Firebase."
+                "ERROR_NETWORK_REQUEST_FAILED" ->
+                    "Koneksi internet bermasalah saat menghubungi Firebase."
+                else -> "Firebase menolak login (${e.errorCode}): ${e.localizedMessage ?: "gagal masuk"}"
+            }
+            onAuthError(friendly)
         } catch (e: GetCredentialException) {
             Log.e(TAG, "Google Sign-In credential error: ${e.type} - ${e.message}", e)
             val msg = e.message.orEmpty()
             val friendly = when {
-                msg.contains("developer error", ignoreCase = true) || msg.contains("10:", ignoreCase = true) ->
-                    "Login Google ditolak: pastikan SHA-1 perangkat/APK sudah terdaftar di Firebase Console dan login Google aktif."
+                msg.contains("developer error", ignoreCase = true) ||
+                    msg.contains("10:", ignoreCase = true) ||
+                    msg.contains("28444", ignoreCase = true) ->
+                    "Login Google ditolak (DEVELOPER_ERROR / SHA-1): pastikan SHA-1 76:4B:04:... terdaftar di Firebase dan APK ditandatangani dengan keystore yang sama."
+                msg.contains("16:", ignoreCase = true) ->
+                    "Google Play Services membatalkan atau belum mendukung Credential Manager di perangkat ini."
                 msg.contains("network", ignoreCase = true) ->
                     "Koneksi internet bermasalah saat menghubungi Google."
                 else -> "Gagal masuk dengan Google (${e.localizedMessage ?: e.type})."
@@ -140,7 +178,13 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Gagal masuk dengan Google.")
+            val msg = e.message.orEmpty()
+            val friendly = if (msg.contains("app check", ignoreCase = true) || msg.contains("attestation", ignoreCase = true)) {
+                "Firebase App Check menolak build debug ini. Tambahkan Debug Token perangkat di Firebase Console atau nonaktifkan enforcement pada debug."
+            } else {
+                e.localizedMessage ?: "Gagal masuk dengan Google."
+            }
+            onAuthError(friendly)
         }
     }
 }

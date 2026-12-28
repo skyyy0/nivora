@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.view.View
 import android.webkit.CookieManager
@@ -25,6 +26,7 @@ import com.example.core.model.InterceptDecision
 import com.example.core.model.LoadMode
 import com.example.core.model.SiteDataSnapshot
 import com.example.core.model.StorageEntry
+import com.example.core.perf.DevicePerformanceProfile
 import com.example.core.util.CookieNormalizer
 import com.example.core.util.UrlUtils
 import com.example.data.remote.ExtractedOverview
@@ -71,8 +73,22 @@ class WebKitEngine(
     private var lastLoadedUrl: String = ""
     @Volatile
     private var pendingDirectInputUrl: String? = null
+    @Volatile
+    private var scrollDeltaThresholdPx: Int = 6
+    @Volatile
+    private var offscreenPreRasterEnabled: Boolean = true
     private var attachedWebView: WebView? = null
     private val cookieManager: CookieManager = CookieManager.getInstance()
+
+    fun updatePerformanceProfile(profile: DevicePerformanceProfile, liveWebViews: Collection<WebView>) {
+        scrollDeltaThresholdPx = profile.scrollDeltaThresholdPx
+        offscreenPreRasterEnabled = profile.offscreenPreRaster
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            liveWebViews.forEach { wv ->
+                runCatching { wv.settings.offscreenPreRaster = offscreenPreRasterEnabled }
+            }
+        }
+    }
 
     fun markDirectUserNavigation(url: String) {
         pendingDirectInputUrl = url
@@ -100,8 +116,11 @@ class WebKitEngine(
             settings.userAgentString = if (desktopMode) desktopUserAgent else mobileUserAgent
             cookieManager.setAcceptThirdPartyCookies(this, false)
 
-            // Akselerasi GPU eksplisit agar scroll & animasi web halus pada layar 90/120Hz
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // LAYER_TYPE_NONE membiarkan Chromium Viz/Skia langsung menggambar ke RenderNode GPU tanpa double-copy FBO
+            setLayerType(View.LAYER_TYPE_NONE, null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                settings.offscreenPreRaster = offscreenPreRasterEnabled
+            }
             isVerticalScrollBarEnabled = true
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -109,7 +128,7 @@ class WebKitEngine(
 
             setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                 val delta = scrollY - oldScrollY
-                if (scrollY <= 48 || abs(delta) >= 6) {
+                if (scrollY <= 48 || abs(delta) >= scrollDeltaThresholdPx) {
                     onScrollChanged(scrollY, delta)
                 }
             }

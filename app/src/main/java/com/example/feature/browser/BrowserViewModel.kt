@@ -46,6 +46,9 @@ import com.example.core.model.TabState
 import com.example.core.model.ThemeMode
 import com.example.core.model.UpdateReleaseInfo
 import com.example.core.model.UserRole
+import com.example.core.perf.DevicePerformanceEngine
+import com.example.core.perf.DevicePerformanceProfile
+import com.example.core.perf.PerformanceModePref
 import com.example.core.util.CookieNormalizer
 import com.example.core.util.RoleHelper
 import com.example.core.util.UrlUtils
@@ -86,8 +89,12 @@ class BrowserViewModel @JvmOverloads constructor(
     private val webViews = mutableMapOf<String, WebView>()
     private val liveWebViewOrder = ArrayDeque<String>()
     private val lastScrollPositions = mutableMapOf<String, Int>()
-    private val maxLiveWebViews = 3
+    private var maxLiveWebViews = 2
     private var accumulatedScrollDelta = 0
+    private val _performanceProfile = MutableStateFlow(
+        DevicePerformanceEngine.quickEstimate(application.applicationContext)
+    )
+    val performanceProfile: StateFlow<DevicePerformanceProfile> = _performanceProfile.asStateFlow()
     private var activeSyncJob: Job? = null
     private var adsJob: Job? = null
     private var partnerJob: Job? = null
@@ -349,6 +356,13 @@ class BrowserViewModel @JvmOverloads constructor(
     init {
         viewModelScope.launch {
             repository.ensureDefaultsSeeded()
+            val savedSettings = repository.settingsFlow.first()
+            val modePref = PerformanceModePref.entries.firstOrNull {
+                it.name == savedSettings.performanceMode
+            } ?: PerformanceModePref.AUTO
+            applyPerformanceProfile(
+                DevicePerformanceEngine.detectProfile(getApplication(), modePref)
+            )
             val savedTabs = repository.loadTabs()
             if (savedTabs.isNotEmpty()) {
                 val webTabs = savedTabs.filter { !it.isNewTab }
@@ -1223,6 +1237,32 @@ class BrowserViewModel @JvmOverloads constructor(
             webViews.values.forEach { engine.applyAppearance(it, enabled, settings.value.fontScale) }
             showMessage(if (enabled) "Mode desktop aktif." else "Mode ponsel aktif.")
         }
+    }
+
+    fun setPerformanceMode(mode: PerformanceModePref) {
+        viewModelScope.launch {
+            repository.setPerformanceMode(mode.name)
+            val updated = DevicePerformanceEngine.detectProfile(getApplication(), mode)
+            applyPerformanceProfile(updated)
+            showMessage("Mode performa: ${mode.label} (${updated.effectiveTier.label}).")
+        }
+    }
+
+    fun refreshPerformanceProfile() {
+        viewModelScope.launch {
+            val prefName = settings.value.performanceMode
+            val modePref = PerformanceModePref.entries.firstOrNull { it.name == prefName }
+                ?: PerformanceModePref.AUTO
+            val updated = DevicePerformanceEngine.detectProfile(getApplication(), modePref)
+            applyPerformanceProfile(updated)
+        }
+    }
+
+    private fun applyPerformanceProfile(profile: DevicePerformanceProfile) {
+        _performanceProfile.value = profile
+        maxLiveWebViews = profile.maxLiveWebViews
+        engine.updatePerformanceProfile(profile, webViews.values)
+        evictOldestWebViews(keepTabId = _activeTabId.value)
     }
 
     // --- Page Actions & Tools ---

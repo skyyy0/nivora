@@ -3,6 +3,7 @@ package com.example.feature.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -74,7 +76,10 @@ import com.example.core.model.GamblingLogItem
 import com.example.core.model.ThemeMode
 import com.example.core.model.UpdateReleaseInfo
 import com.example.core.model.UserRole
+import com.example.core.perf.DevicePerformanceProfile
+import com.example.core.perf.PerformanceModePref
 import com.example.core.util.RoleHelper
+import com.example.data.remote.isGoogleSignInConfigured
 import com.example.data.remote.onGoogleSignInClicked
 import com.example.data.remote.signOutGoogle
 import com.google.firebase.auth.FirebaseUser
@@ -86,6 +91,7 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    perfProfile: DevicePerformanceProfile,
     currentUser: FirebaseUser?,
     userRole: UserRole,
     gamblingWhitelist: Set<String>,
@@ -97,6 +103,7 @@ fun SettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetFontScale: (Int) -> Unit,
     onSetDesktopMode: (Boolean) -> Unit,
+    onSetPerformanceMode: (PerformanceModePref) -> Unit,
     onToggleGamblingProtection: (Boolean) -> Unit,
     onRemoveGamblingWhitelist: (String) -> Unit,
     onClearGamblingLogs: () -> Unit,
@@ -120,7 +127,7 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val googleConfigured = remember(context) { isGoogleSignInConfigured(context) }
     var signInLoading by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
 
@@ -187,9 +194,13 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
                             Text(
-                                text = "Catatan: emulator tanpa Google Play Services tidak dapat menyelesaikan login Google; pengujian login penuh dilakukan di perangkat nyata.",
+                                text = if (googleConfigured) {
+                                    "Konfigurasi Google Sign-In aktif pada APK ini. Pengujian login penuh memerlukan Google Play Services."
+                                } else {
+                                    "Status APK ini: google-services.json belum terpasang pada build ini (tambahkan secret GOOGLE_SERVICES_JSON di GitHub Actions)."
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (googleConfigured) MaterialTheme.colorScheme.onSurfaceVariant else NivoraColors.StatusWarning
                             )
                             Spacer(modifier = Modifier.height(NivoraSpacing.Md))
                             Button(
@@ -197,7 +208,7 @@ fun SettingsScreen(
                                     signInLoading = true
                                     onGoogleSignInClicked(
                                         context = context,
-                                        credentialManager = credentialManager,
+                                        credentialManager = null,
                                         onAuthSuccess = {
                                             signInLoading = false
                                             onAuthChanged()
@@ -511,6 +522,79 @@ fun SettingsScreen(
                     }
                 }
 
+                // Engine Performa Adaptif (Hardware Detection)
+                item(key = "performance_section", contentType = "section") {
+                    val ramText = remember(perfProfile.specs.totalRamGb) {
+                        String.format(Locale.US, "%.1f GB", perfProfile.specs.totalRamGb)
+                    }
+                    SectionCard(title = "Engine Performa Adaptif") {
+                        Text(
+                            text = "Profil aktif: ${perfProfile.effectiveTier.label} (${perfProfile.modePref.label})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
+                        Text(
+                            text = perfProfile.effectiveTier.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(NivoraSpacing.Sm))
+                        Surface(
+                            shape = RoundedCornerShape(NivoraRadius.Small),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(NivoraSpacing.Md),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text("Chipset: ${perfProfile.specs.chipsetLabel}", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    "RAM: $ramText • CPU: ${perfProfile.specs.cpuCores} core • ${perfProfile.specs.primaryAbi}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    "Layar: ${perfProfile.specs.refreshRateHz} Hz • OpenGL ES ${perfProfile.specs.glEsVersion}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    "Tab WebView aktif maks: ${perfProfile.maxLiveWebViews} • Pre-raster scroll: ${if (perfProfile.offscreenPreRaster) "Aktif" else "Hemat"}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                if (perfProfile.specs.powerSaveActive || perfProfile.specs.thermalThrottled) {
+                                    Text(
+                                        text = if (perfProfile.specs.thermalThrottled) {
+                                            "Suhu perangkat tinggi — engine menurunkan beban otomatis."
+                                        } else {
+                                            "Mode hemat daya aktif — blur & beban GPU diturunkan otomatis."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NivoraColors.StatusWarning
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(NivoraSpacing.Md))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Xs),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            PerformanceModePref.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = perfProfile.modePref == mode,
+                                    onClick = { onSetPerformanceMode(mode) },
+                                    label = { Text(mode.label, maxLines = 1) },
+                                    modifier = Modifier.testTag("perf_mode_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Tentang Nivora & Identitas Pengembang skydev
                 item(key = "about_section", contentType = "section") {
                     SectionCard(title = "Tentang Nivora") {
@@ -570,7 +654,7 @@ fun SettingsScreen(
                 Button(onClick = {
                     showSignOutDialog = false
                     signOutGoogle(
-                        credentialManager = credentialManager,
+                        credentialManager = CredentialManager.create(context),
                         scope = scope,
                         onBeforeAuthSignOut = onBeforeSignOut,
                         onSignOutComplete = {
@@ -586,7 +670,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     showSignOutDialog = false
                     signOutGoogle(
-                        credentialManager = credentialManager,
+                        credentialManager = CredentialManager.create(context),
                         scope = scope,
                         onBeforeAuthSignOut = {
                             onBeforeSignOut()
