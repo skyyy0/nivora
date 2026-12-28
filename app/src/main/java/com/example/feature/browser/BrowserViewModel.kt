@@ -5,8 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -51,11 +53,10 @@ import com.example.data.engine.WebKitEngine
 import com.example.data.remote.AdsAndPartnerRepository
 import com.example.data.remote.AiSummaryRepository
 import com.example.data.remote.AiSummaryState
+import com.example.data.remote.FirebaseAvailability
 import com.example.data.remote.ReleaseCheckerClient
 import com.example.data.remote.SuggestionClient
 import com.example.data.repository.NivoraRepository
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -83,6 +84,8 @@ class BrowserViewModel @JvmOverloads constructor(
     private val aiSummaryRepo = AiSummaryRepository(repository.dao)
 
     private val webViews = mutableMapOf<String, WebView>()
+    private val liveWebViewOrder = ArrayDeque<String>()
+    private val maxLiveWebViews = 3
     private var activeSyncJob: Job? = null
     private var adsJob: Job? = null
     private var partnerJob: Job? = null
@@ -365,18 +368,116 @@ class BrowserViewModel @JvmOverloads constructor(
     fun getOrCreateWebView(tabId: String): WebView {
         val existing = webViews[tabId]
         if (existing != null) {
-            if (tabId == _activeTabId.value) engine.attachWebView(existing)
+            touchWebViewOrder(tabId)
+            if (tabId == _activeTabId.value) {
+                engine.attachWebView(existing)
+                setWebViewActiveState(existing, isActive = true)
+                pauseInactiveWebViews(activeTabId = tabId)
+            }
             return existing
         }
         val currentSettings = settings.value
         val wv = engine.createWebView(currentSettings.desktopMode, currentSettings.fontScale)
         webViews[tabId] = wv
+        touchWebViewOrder(tabId)
         val tab = _tabs.value.firstOrNull { it.id == tabId }
         if (tab != null && tab.url.isNotBlank()) {
             wv.loadUrl(tab.url)
         }
-        if (tabId == _activeTabId.value) engine.attachWebView(wv)
+        if (tabId == _activeTabId.value) {
+            engine.attachWebView(wv)
+            setWebViewActiveState(wv, isActive = true)
+            pauseInactiveWebViews(activeTabId = tabId)
+        } else {
+            setWebViewActiveState(wv, isActive = false)
+        }
+        evictOldestWebViews(keepTabId = tabId)
         return wv
+    }
+
+    private fun touchWebViewOrder(tabId: String) {
+        liveWebViewOrder.remove(tabId)
+        liveWebViewOrder.addLast(tabId)
+    }
+
+    private fun setWebViewActiveState(wv: WebView, isActive: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val priority = if (isActive) {
+                WebView.RENDERER_PRIORITY_IMPORTANT
+            } else {
+                WebView.RENDERER_PRIORITY_WAIVED
+            }
+            wv.setRendererPriorityPolicy(priority, true)
+        }
+        if (isActive) {
+            wv.onResume()
+            wv.resumeTimers()
+        } else {
+            wv.onPause()
+        }
+    }
+
+    private fun destroyWebViewSafely(wv: WebView) {
+        runCatching {
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.onPause()
+            wv.destroy()
+        }
+    }
+
+    private fun evictOldestWebViews(keepTabId: String) {
+        while (webViews.size > maxLiveWebViews && liveWebViewOrder.isNotEmpty()) {
+            val candidate = liveWebViewOrder.firstOrNull {
+                it != keepTabId && it != _activeTabId.value
+            } ?: break
+            liveWebViewOrder.remove(candidate)
+            webViews.remove(candidate)?.let { destroyWebViewSafely(it) }
+        }
+    }
+
+    private fun pauseInactiveWebViews(activeTabId: String) {
+        webViews.forEach { (id, wv) ->
+            if (id != activeTabId) {
+                setWebViewActiveState(wv, isActive = false)
+            }
+        }
+    }
+
+    fun pauseAllWebViews() {
+        webViews.values.forEach { wv ->
+            setWebViewActiveState(wv, isActive = false)
+        }
+    }
+
+    fun resumeActiveWebView() {
+        val active = activeTab()
+        if (_destination.value == AppDestination.BROWSER && !active.isNewTab) {
+            webViews[active.id]?.let { wv ->
+                setWebViewActiveState(wv, isActive = true)
+            }
+        }
+    }
+
+    fun trimWebViewMemory(aggressive: Boolean = false) {
+        val keepId = if (_destination.value == AppDestination.BROWSER && !activeTab().isNewTab) {
+            _activeTabId.value
+        } else {
+            null
+        }
+        val toEvict = webViews.keys.filter { id ->
+            aggressive && id != keepId
+        }
+        toEvict.forEach { id ->
+            liveWebViewOrder.remove(id)
+            webViews.remove(id)?.let { destroyWebViewSafely(it) }
+        }
+        webViews.forEach { (id, wv) ->
+            runCatching { wv.clearCache(false) }
+            if (id != keepId) {
+                setWebViewActiveState(wv, isActive = false)
+            }
+        }
     }
 
     fun activeTab(): TabState =
@@ -424,6 +525,11 @@ class BrowserViewModel @JvmOverloads constructor(
         _destination.value = AppDestination.BROWSER
         _addressBarVisible.value = true
         val wv = webViews[tabId]
+        if (wv != null) {
+            touchWebViewOrder(tabId)
+            setWebViewActiveState(wv, isActive = true)
+        }
+        pauseInactiveWebViews(activeTabId = tabId)
         engine.attachWebView(wv)
         _aiSummaryState.value = AiSummaryState.Idle
     }
@@ -434,7 +540,8 @@ class BrowserViewModel @JvmOverloads constructor(
         _closedTabs.value = (listOf(ClosedTabRecord(target)) + _closedTabs.value)
             .filter { System.currentTimeMillis() - it.closedAt <= THIRTY_MINUTES_MS }
             .take(10)
-        webViews.remove(tabId)?.destroy()
+        liveWebViewOrder.remove(tabId)
+        webViews.remove(tabId)?.let { destroyWebViewSafely(it) }
         viewModelScope.launch { repository.removeTab(tabId) }
 
         val remaining = currentList.filterNot { it.id == tabId }
@@ -443,8 +550,14 @@ class BrowserViewModel @JvmOverloads constructor(
         } else {
             _tabs.value = remaining
             if (_activeTabId.value == tabId) {
-                _activeTabId.value = remaining.first().id
-                engine.attachWebView(webViews[_activeTabId.value])
+                val nextId = remaining.first().id
+                _activeTabId.value = nextId
+                val nextWv = webViews[nextId]
+                if (nextWv != null) {
+                    touchWebViewOrder(nextId)
+                    setWebViewActiveState(nextWv, isActive = true)
+                }
+                engine.attachWebView(nextWv)
             }
         }
     }
@@ -540,6 +653,7 @@ class BrowserViewModel @JvmOverloads constructor(
 
     fun returnToNewTab() {
         val tabId = _activeTabId.value
+        webViews[tabId]?.let { setWebViewActiveState(it, isActive = false) }
         _tabs.value = _tabs.value.map {
             if (it.id == tabId) {
                 it.copy(
@@ -1127,7 +1241,7 @@ class BrowserViewModel @JvmOverloads constructor(
 
     // --- Firebase Sync Lifecycle (F-11) ---
     fun attachCloudSync(uid: String) {
-        if (uid.isBlank() || Firebase.auth.currentUser?.uid != uid) return
+        if (uid.isBlank() || FirebaseAvailability.currentUserOrNull()?.uid != uid) return
         activeSyncJob?.cancel()
         activeSyncJob = viewModelScope.launch {
             launch {
@@ -1187,7 +1301,7 @@ class BrowserViewModel @JvmOverloads constructor(
     }
 
     fun refreshUserRole() {
-        val user = Firebase.auth.currentUser
+        val user = FirebaseAvailability.currentUserOrNull()
         val role = RoleHelper.resolveRole(user?.email, user?.isEmailVerified == true)
         _userRole.value = role
         observePartnerAndManagedAds(role)
@@ -1232,7 +1346,7 @@ class BrowserViewModel @JvmOverloads constructor(
             launch {
                 try {
                     adsPartnerRepo.observeAllAds().collect { all ->
-                        val uid = Firebase.auth.currentUser?.uid.orEmpty()
+                        val uid = FirebaseAvailability.currentUserOrNull()?.uid.orEmpty()
                         _managedAds.value = if (role == UserRole.DEVELOPER) {
                             all
                         } else {
@@ -1258,7 +1372,7 @@ class BrowserViewModel @JvmOverloads constructor(
         enabled: Boolean,
         onDone: (Boolean, String) -> Unit
     ) {
-        val user = Firebase.auth.currentUser
+        val user = FirebaseAvailability.currentUserOrNull()
         val uid = user?.uid.orEmpty()
         val role = _userRole.value
         viewModelScope.launch {
@@ -1299,7 +1413,7 @@ class BrowserViewModel @JvmOverloads constructor(
         tier: UserRole,
         onDone: (Boolean, String) -> Unit
     ) {
-        val author = Firebase.auth.currentUser?.displayName ?: RoleHelper.DEVELOPER_NAME
+        val author = FirebaseAvailability.currentUserOrNull()?.displayName ?: RoleHelper.DEVELOPER_NAME
         viewModelScope.launch {
             val res = adsPartnerRepo.savePartnerContent(
                 title = title,
@@ -1397,7 +1511,8 @@ class BrowserViewModel @JvmOverloads constructor(
         partnerJob?.cancel()
         suggestionJob?.cancel()
         aiSummaryJob?.cancel()
-        webViews.values.forEach { it.destroy() }
+        webViews.values.forEach { destroyWebViewSafely(it) }
         webViews.clear()
+        liveWebViewOrder.clear()
     }
 }

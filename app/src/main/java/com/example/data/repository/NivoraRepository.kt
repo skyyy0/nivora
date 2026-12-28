@@ -33,9 +33,8 @@ import com.example.data.local.PreferencesStore
 import com.example.data.local.SearchEngineEntity
 import com.example.data.local.TabEntity
 import com.example.data.local.WhitelistDomainEntity
+import com.example.data.remote.FirebaseAvailability
 import com.example.data.remote.FirestoreSyncRepository
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -483,7 +482,7 @@ class NivoraRepository(
     suspend fun syncAllNow(): Result<Unit> {
         if (!isSignedIn()) return Result.failure(IllegalStateException("Belum masuk akun Google."))
         val settings = settingsFlow.first()
-        val displayName = Firebase.auth.currentUser?.displayName
+        val displayName = FirebaseAvailability.currentUserOrNull()?.displayName
         val settingsRes = syncRepository.pushSettings(settings, displayName)
         if (settingsRes.isFailure) return settingsRes
 
@@ -511,11 +510,11 @@ class NivoraRepository(
     private suspend fun pushSettingsIfSignedIn() {
         if (!isSignedIn()) return
         val settings = settingsFlow.first()
-        val displayName = Firebase.auth.currentUser?.displayName
+        val displayName = FirebaseAvailability.currentUserOrNull()?.displayName
         syncRepository.pushSettings(settings, displayName)
     }
 
-    private fun isSignedIn(): Boolean = !Firebase.auth.currentUser?.uid.isNullOrBlank()
+    private fun isSignedIn(): Boolean = !FirebaseAvailability.currentUserOrNull()?.uid.isNullOrBlank()
 
     // --- Mappers ---
     private fun BookmarkEntity.toDomain() = BookmarkItem(

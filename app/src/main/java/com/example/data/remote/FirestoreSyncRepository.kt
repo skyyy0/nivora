@@ -13,8 +13,7 @@ import com.example.core.model.FolderItem
 import com.example.core.model.HistoryDto
 import com.example.core.model.HistoryItem
 import com.example.core.model.SyncState
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -31,26 +30,34 @@ import kotlinx.coroutines.tasks.await
 /**
  * Adapter sinkronisasi Firestore per pengguna.
  * Memakai named database dari R.string.firestore_database_id.
+ * Aman bila FirebaseApp belum diinisialisasi (mis. APK build tanpa google-services.json).
  * Cookie TIDAK PERNAH dikirim ke Firestore.
  */
-class FirestoreSyncRepository(private val db: FirebaseFirestore) {
+class FirestoreSyncRepository(
+    private val dbProvider: () -> FirebaseFirestore?,
+    private val authProvider: () -> FirebaseAuth? = { FirebaseAvailability.authOrNull() }
+) {
+
+    constructor(db: FirebaseFirestore) : this(dbProvider = { db })
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        dbProvider = { FirebaseAvailability.firestoreOrNull(context.applicationContext) },
+        authProvider = { FirebaseAvailability.authOrNull(context.applicationContext) }
     )
 
-    private val auth = Firebase.auth
+    private fun requireDb(): FirebaseFirestore =
+        dbProvider() ?: throw IllegalStateException("Sinkronisasi cloud belum aktif (google-services.json tidak ditemukan).")
 
     private fun requireUserId(): String =
-        auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+        authProvider()?.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Pengguna harus masuk dengan Google sebelum sinkronisasi.")
 
     private fun sanitizeDocId(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128).ifBlank { "doc_${System.currentTimeMillis()}" }
 
     fun observeBookmarks(uid: String): Flow<List<BookmarkItem>> = flow {
+        val db = dbProvider() ?: return@flow
+        val auth = authProvider() ?: return@flow
         if (uid.isBlank() || auth.currentUser?.uid != uid) return@flow
         val path = "users/$uid/bookmarks"
         emitAll(
@@ -85,6 +92,8 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeHistory(uid: String): Flow<List<HistoryItem>> = flow {
+        val db = dbProvider() ?: return@flow
+        val auth = authProvider() ?: return@flow
         if (uid.isBlank() || auth.currentUser?.uid != uid) return@flow
         val path = "users/$uid/history"
         emitAll(
@@ -119,6 +128,8 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeFolders(uid: String): Flow<List<FolderItem>> = flow {
+        val db = dbProvider() ?: return@flow
+        val auth = authProvider() ?: return@flow
         if (uid.isBlank() || auth.currentUser?.uid != uid) return@flow
         val path = "users/$uid/folders"
         emitAll(
@@ -152,6 +163,8 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeBlockRules(uid: String): Flow<List<BlockRule>> = flow {
+        val db = dbProvider() ?: return@flow
+        val auth = authProvider() ?: return@flow
         if (uid.isBlank() || auth.currentUser?.uid != uid) return@flow
         val path = "users/$uid/blocklist"
         emitAll(
@@ -187,8 +200,9 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun pushSettings(settings: AppSettings, displayName: String?): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var path = "users/${authProvider()?.currentUser?.uid ?: "unauthenticated"}"
         return try {
+            val db = requireDb()
             val uid = requireUserId()
             val docRef = db.collection("users").document(uid)
             path = docRef.path
@@ -227,8 +241,9 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun upsertBookmark(item: BookmarkItem): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/bookmarks"
+        var path = "users/${authProvider()?.currentUser?.uid ?: "unauthenticated"}/bookmarks"
         return try {
+            val db = requireDb()
             val uid = requireUserId()
             val docId = sanitizeDocId(item.id)
             val docRef = db.collection("users").document(uid).collection("bookmarks").document(docId)
@@ -264,8 +279,9 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun upsertFolder(item: FolderItem): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/folders"
+        var path = "users/${authProvider()?.currentUser?.uid ?: "unauthenticated"}/folders"
         return try {
+            val db = requireDb()
             val uid = requireUserId()
             val docId = sanitizeDocId(item.id)
             val docRef = db.collection("users").document(uid).collection("folders").document(docId)
@@ -299,8 +315,9 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun upsertHistory(item: HistoryItem): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/history"
+        var path = "users/${authProvider()?.currentUser?.uid ?: "unauthenticated"}/history"
         return try {
+            val db = requireDb()
             val uid = requireUserId()
             val docId = sanitizeDocId(item.id)
             val docRef = db.collection("users").document(uid).collection("history").document(docId)
@@ -338,8 +355,9 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun upsertBlockRule(rule: BlockRule): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/blocklist"
+        var path = "users/${authProvider()?.currentUser?.uid ?: "unauthenticated"}/blocklist"
         return try {
+            val db = requireDb()
             val uid = requireUserId()
             val docId = sanitizeDocId(rule.id)
             val docRef = db.collection("users").document(uid).collection("blocklist").document(docId)

@@ -16,11 +16,11 @@ android {
     applicationId = "com.aistudio.nivora.brwsrz"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.0.1"
+    versionCode = 3
+    versionName = "1.0.2"
 
-    buildConfigField("String", "BUILD_DATE", "\"2026-12-27\"")
-    buildConfigField("String", "COMMIT_HASH", "\"nivora-1.0.1\"")
+    buildConfigField("String", "BUILD_DATE", "\"2026-12-28\"")
+    buildConfigField("String", "COMMIT_HASH", "\"nivora-1.0.2\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

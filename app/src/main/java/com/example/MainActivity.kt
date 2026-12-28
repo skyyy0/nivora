@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -11,6 +12,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -57,13 +66,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.design.NivoraRadius
 import com.example.core.design.NivoraSpacing
 import com.example.core.design.NivoraTheme
 import com.example.core.model.AppDestination
 import com.example.core.model.ThemeMode
 import com.example.core.util.UrlUtils
+import com.example.data.remote.FirebaseAvailability
 import com.example.data.remote.configureAppCheck
 import com.example.feature.browser.BrowserViewModel
 import com.example.feature.browser.BrowserWebViewScreen
@@ -79,12 +88,11 @@ import com.example.feature.privacy.SiteDataSheet
 import com.example.feature.search.OmniboxOverlay
 import com.example.feature.search.SearchEnginesSheet
 import com.example.feature.settings.SettingsScreen
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
 
+    private val vm: BrowserViewModel by viewModels()
     private var pendingDeepLink by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,7 +105,6 @@ class MainActivity : ComponentActivity() {
         pendingDeepLink = extractDeepLink(intent)
 
         setContent {
-            val vm: BrowserViewModel = viewModel()
             val settings by vm.settings.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val useDark = when (settings.themeMode) {
@@ -117,6 +124,23 @@ class MainActivity : ComponentActivity() {
             NivoraTheme(darkTheme = useDark) {
                 NivoraAppRoot(vm = vm)
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.resumeActiveWebView()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.pauseAllWebViews()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            vm.trimWebViewMemory(aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
         }
     }
 
@@ -182,7 +206,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
     val partnerError by vm.partnerError.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember { mutableStateOf(FirebaseAvailability.currentUserOrNull()) }
 
     // Izin notifikasi opsional untuk progres unduhan pada Android 13+
     val notifLauncher = rememberLauncherForActivityResult(
@@ -200,21 +224,29 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
         }
     }
 
-    // Auth state listener strictly gating Firestore sync
+    // Auth state listener strictly gating Firestore sync (aman saat FirebaseApp tidak diinisialisasi)
     DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            val user = auth.currentUser
-            currentUser = user
-            vm.refreshUserRole()
-            val uid = user?.uid
-            if (!uid.isNullOrBlank()) {
-                vm.attachCloudSync(uid)
-            } else {
-                vm.detachCloudSync()
+        val authInstance = FirebaseAvailability.authOrNull()
+        if (authInstance != null) {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                val user = auth.currentUser
+                currentUser = user
+                vm.refreshUserRole()
+                val uid = user?.uid
+                if (!uid.isNullOrBlank()) {
+                    vm.attachCloudSync(uid)
+                } else {
+                    vm.detachCloudSync()
+                }
             }
+            authInstance.addAuthStateListener(listener)
+            onDispose { authInstance.removeAuthStateListener(listener) }
+        } else {
+            currentUser = null
+            vm.refreshUserRole()
+            vm.detachCloudSync()
+            onDispose { }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -234,6 +266,14 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
         gamblingLog.filter { it.domain.equals(activeDomain, ignoreCase = true) }
     }
 
+    LaunchedEffect(destination, activeTab.isNewTab) {
+        if (destination == AppDestination.BROWSER && !activeTab.isNewTab) {
+            vm.resumeActiveWebView()
+        } else {
+            vm.pauseAllWebViews()
+        }
+    }
+
     if (destination == AppDestination.BROWSER && !activeTab.isNewTab) {
         BackHandler {
             vm.goBack()
@@ -241,7 +281,19 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        when (destination) {
+        AnimatedContent(
+            targetState = destination,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                    )) togetherWith
+                    fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
+            },
+            label = "screen_transition"
+        ) { currentDestination ->
+            when (currentDestination) {
             AppDestination.BROWSER -> {
                 if (activeTab.isNewTab) {
                     NewTabScreen(
@@ -263,7 +315,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                         onSettingsClick = { vm.navigateTo(AppDestination.SETTINGS) },
                         onOpenGoogleSearchLogin = vm::openGoogleSearchSignIn,
                         onAuthChanged = {
-                            currentUser = Firebase.auth.currentUser
+                            currentUser = FirebaseAvailability.currentUserOrNull()
                             vm.refreshUserRole()
                         },
                         onShowMessage = vm::showMessage,
@@ -414,7 +466,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     onBeforeSignOut = { vm.detachCloudSync() },
                     onClearLocalOnSignOut = vm::clearLocalDataOnSignOut,
                     onAuthChanged = {
-                        currentUser = Firebase.auth.currentUser
+                        currentUser = FirebaseAvailability.currentUserOrNull()
                         vm.refreshUserRole()
                     },
                     onCheckUpdates = { vm.checkForUpdatesIfDue(force = true) },
@@ -422,6 +474,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     onShowMessage = vm::showMessage,
                     onBack = { vm.navigateTo(AppDestination.BROWSER) }
                 )
+            }
             }
         }
 

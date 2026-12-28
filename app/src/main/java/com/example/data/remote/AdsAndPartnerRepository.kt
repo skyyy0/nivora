@@ -26,23 +26,29 @@ import java.util.UUID
  */
 class AdsAndPartnerRepository(context: Context) {
 
-    private val db: FirebaseFirestore =
-        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+    private val appContext: Context = context.applicationContext
 
-    private fun adsCol() = db.collection("ads")
-    private fun partnerCol() = db.collection("partner_content")
+    private fun dbOrNull(): FirebaseFirestore? = FirebaseAvailability.firestoreOrNull(appContext)
+    private fun requireDb(): FirebaseFirestore =
+        dbOrNull() ?: throw IllegalStateException("Layanan cloud belum aktif (google-services.json tidak ditemukan).")
 
-    fun observeAllAds(): Flow<List<AdItem>> =
-        adsCol()
+    private fun adsCol(db: FirebaseFirestore) = db.collection("ads")
+    private fun partnerCol(db: FirebaseFirestore) = db.collection("partner_content")
+
+    fun observeAllAds(): Flow<List<AdItem>> {
+        val db = dbOrNull() ?: return flowOf(emptyList())
+        return adsCol(db)
             .orderBy("updatedAt", Query.Direction.DESCENDING)
             .limit(30)
             .snapshots()
             .map { snapshot ->
                 snapshot.documents.mapNotNull { it.toAdItem() }
             }
+    }
 
-    fun observeActiveAds(): Flow<List<AdItem>> =
-        adsCol()
+    fun observeActiveAds(): Flow<List<AdItem>> {
+        val db = dbOrNull() ?: return flowOf(emptyList())
+        return adsCol(db)
             .whereEqualTo("enabled", true)
             .limit(20)
             .snapshots()
@@ -50,14 +56,16 @@ class AdsAndPartnerRepository(context: Context) {
                 snapshot.documents.mapNotNull { it.toAdItem() }
                     .sortedByDescending { it.updatedAt }
             }
+    }
 
     fun observePartnerContent(role: UserRole): Flow<List<PartnerLockedItem>> {
         if (role == UserRole.USER) return flowOf(emptyList())
+        val db = dbOrNull() ?: return flowOf(emptyList())
         val query = if (role == UserRole.DEVELOPER) {
-            partnerCol().limit(50)
+            partnerCol(db).limit(50)
         } else {
             // Sesuai firestore.rules: Partner hanya boleh membaca tier == PARTNER
-            partnerCol().whereEqualTo("tier", UserRole.PARTNER.name).limit(50)
+            partnerCol(db).whereEqualTo("tier", UserRole.PARTNER.name).limit(50)
         }
         return query.snapshots().map { snapshot ->
             snapshot.documents.mapNotNull { it.toPartnerItem() }
@@ -98,6 +106,7 @@ class AdsAndPartnerRepository(context: Context) {
         val path = "ads/$adId"
 
         return try {
+            val db = requireDb()
             if (existingId.isNullOrBlank()) {
                 val payload = buildMap<String, Any> {
                     put("title", cleanTitle)
@@ -111,7 +120,7 @@ class AdsAndPartnerRepository(context: Context) {
                     put("createdAt", FieldValue.serverTimestamp())
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
-                adsCol().document(adId).set(payload).await()
+                adsCol(db).document(adId).set(payload).await()
             } else {
                 val updates = buildMap<String, Any> {
                     put("title", cleanTitle)
@@ -122,7 +131,7 @@ class AdsAndPartnerRepository(context: Context) {
                     put("enabled", enabled)
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
-                adsCol().document(adId).update(updates).await()
+                adsCol(db).document(adId).update(updates).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -136,7 +145,8 @@ class AdsAndPartnerRepository(context: Context) {
     suspend fun deleteAd(adId: String): Result<Unit> {
         val path = "ads/$adId"
         return try {
-            adsCol().document(adId).delete().await()
+            val db = requireDb()
+            adsCol(db).document(adId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -168,6 +178,7 @@ class AdsAndPartnerRepository(context: Context) {
         val docId = "pc_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val path = "partner_content/$docId"
         return try {
+            val db = requireDb()
             val payload = buildMap<String, Any> {
                 put("title", cleanTitle.take(140))
                 put("body", cleanBody.take(2000))
@@ -178,7 +189,7 @@ class AdsAndPartnerRepository(context: Context) {
                 put("createdAt", FieldValue.serverTimestamp())
                 put("updatedAt", FieldValue.serverTimestamp())
             }
-            partnerCol().document(docId).set(payload).await()
+            partnerCol(db).document(docId).set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -191,7 +202,8 @@ class AdsAndPartnerRepository(context: Context) {
     suspend fun deletePartnerContent(docId: String): Result<Unit> {
         val path = "partner_content/$docId"
         return try {
-            partnerCol().document(docId).delete().await()
+            val db = requireDb()
+            partnerCol(db).document(docId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -2,13 +2,17 @@ package com.example.core.design
 
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,13 +61,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -74,7 +79,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import kotlinx.coroutines.delay
 
@@ -87,11 +91,6 @@ fun AmbientWallpaperBackdrop(
 ) {
     val config = LocalNivoraConfig.current
     val useRealBlur = blurred && config.enableGlassBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_nivora_wallpaper_1798442883269)
-    } else {
-        null
-    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Box(
@@ -107,15 +106,21 @@ fun AmbientWallpaperBackdrop(
                     )
                 )
         )
-        AsyncImage(
-            model = R.drawable.img_nivora_wallpaper_1798442883269,
+        Image(
+            painter = painterResource(R.drawable.img_nivora_wallpaper_1798442883269),
             contentDescription = null,
-            placeholder = previewPainter,
-            error = previewPainter,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (useRealBlur) Modifier.blur(20.dp) else Modifier)
+                .then(
+                    if (useRealBlur) {
+                        Modifier
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .blur(12.dp)
+                    } else {
+                        Modifier
+                    }
+                )
         )
         val overlayColor = if (blurred) {
             NivoraColors.TwilightDeep.copy(alpha = 0.28f)
@@ -193,7 +198,10 @@ fun GlassOmniboxPill(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .height(52.dp)
             .clip(RoundedCornerShape(NivoraRadius.Pill))
             .background(
@@ -400,6 +408,11 @@ private fun BottomBarCircleItem(
     onLongClick: () -> Unit,
     testTag: String
 ) {
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (active) 16.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
+        label = "nav_circle_indicator"
+    )
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -424,10 +437,10 @@ private fun BottomBarCircleItem(
             Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
             Box(
                 modifier = Modifier
-                    .width(if (active) 16.dp else 0.dp)
+                    .width(indicatorWidth)
                     .height(3.dp)
                     .clip(RoundedCornerShape(NivoraRadius.Pill))
-                    .background(if (active) indicatorColor else Color.Transparent)
+                    .background(if (indicatorWidth > 0.dp) indicatorColor else Color.Transparent)
             )
         }
     }
@@ -445,6 +458,11 @@ private fun BottomBarTabsItem(
     onLongClick: () -> Unit,
     testTag: String
 ) {
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (active) 16.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
+        label = "nav_tabs_indicator"
+    )
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -475,10 +493,10 @@ private fun BottomBarTabsItem(
             Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
             Box(
                 modifier = Modifier
-                    .width(if (active) 16.dp else 0.dp)
+                    .width(indicatorWidth)
                     .height(3.dp)
                     .clip(RoundedCornerShape(NivoraRadius.Pill))
-                    .background(if (active) indicatorColor else Color.Transparent)
+                    .background(if (indicatorWidth > 0.dp) indicatorColor else Color.Transparent)
             )
         }
     }
@@ -510,13 +528,22 @@ fun FloatingCompactAddressBar(
         border = BorderStroke(1.dp, NivoraColors.GlassSpecularHighlight),
         shadowElevation = 4.dp
     ) {
+        val animatedProgress by animateFloatAsState(
+            targetValue = if (loading && progress in 1..99) (progress / 100f).coerceIn(0f, 1f) else 0f,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "address_bar_progress"
+        )
         Box(modifier = Modifier.fillMaxSize()) {
-            if (loading && progress in 1..99) {
+            if (animatedProgress > 0.005f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .fillMaxWidth(progress / 100f)
+                        .fillMaxWidth()
                         .height(3.dp)
+                        .graphicsLayer {
+                            scaleX = animatedProgress
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
                         .background(NivoraColors.LightPrimary)
                 )
             }
