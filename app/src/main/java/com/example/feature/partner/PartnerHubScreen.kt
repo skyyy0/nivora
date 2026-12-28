@@ -59,6 +59,7 @@ import com.example.core.design.NivoraColors
 import com.example.core.design.NivoraRadius
 import com.example.core.design.NivoraSpacing
 import com.example.core.model.AdItem
+import com.example.core.model.AdPlacement
 import com.example.core.model.AdSize
 import com.example.core.model.PartnerLockedItem
 import com.example.core.model.UserRole
@@ -84,6 +85,7 @@ fun PartnerHubScreen(
         targetUrl: String,
         imageUrl: String?,
         size: AdSize,
+        placement: AdPlacement,
         enabled: Boolean,
         onDone: (Boolean, String) -> Unit
     ) -> Unit,
@@ -108,6 +110,7 @@ fun PartnerHubScreen(
     var adTargetUrl by remember { mutableStateOf("https://") }
     var adImageUrl by remember { mutableStateOf("") }
     var adSize by remember(role) { mutableStateOf(AdSize.SMALL) }
+    var adPlacement by remember { mutableStateOf(AdPlacement.HOME) }
     var adEnabled by remember { mutableStateOf(true) }
     var adFeedback by remember { mutableStateOf<String?>(null) }
 
@@ -487,6 +490,21 @@ fun PartnerHubScreen(
                                 }
                             }
 
+                            Text("Lokasi tampil iklan", style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Sm)
+                            ) {
+                                AdPlacement.entries.forEach { place ->
+                                    FilterChip(
+                                        selected = adPlacement == place,
+                                        onClick = { adPlacement = place },
+                                        label = { Text(place.label) },
+                                        modifier = Modifier.testTag("ad_placement_${place.name.lowercase()}")
+                                    )
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -509,6 +527,7 @@ fun PartnerHubScreen(
                                         adTargetUrl,
                                         adImageUrl.ifBlank { null },
                                         if (role == UserRole.DEVELOPER) adSize else AdSize.SMALL,
+                                        adPlacement,
                                         adEnabled
                                     ) { ok, msg ->
                                         adFeedback = msg
@@ -517,6 +536,7 @@ fun PartnerHubScreen(
                                             adDescription = ""
                                             adImageUrl = ""
                                             adTargetUrl = "https://"
+                                            adPlacement = AdPlacement.HOME
                                         }
                                     }
                                 },
@@ -539,6 +559,8 @@ fun PartnerHubScreen(
                         )
                     }
                     items(managedAds, key = { it.id }) { ad ->
+                        val ownerLabel = if (ad.ownerRole == UserRole.DEVELOPER) "Milik Developer" else "Milik Partner"
+                        val canDelete = role == UserRole.DEVELOPER || ad.ownerRole != UserRole.DEVELOPER
                         Column(verticalArrangement = Arrangement.spacedBy(NivoraSpacing.Xs)) {
                             AdPlacementCard(ad = ad, onClick = onOpenUrl)
                             Row(
@@ -546,13 +568,37 @@ fun PartnerHubScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "${ad.size.label} • ${if (ad.enabled) "Aktif" else "Nonaktif"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                IconButton(onClick = { onDeleteAd(ad.id) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Hapus iklan", tint = MaterialTheme.colorScheme.error)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "$ownerLabel • ${ad.placement.label}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (ad.ownerRole == UserRole.DEVELOPER) {
+                                            NivoraColors.DeveloperBadgeRed
+                                        } else {
+                                            NivoraColors.PartnerBadgeGold
+                                        }
+                                    )
+                                    Text(
+                                        text = "${ad.size.label} • ${if (ad.enabled) "Aktif" else "Nonaktif"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (canDelete) {
+                                    OutlinedButton(
+                                        onClick = { onDeleteAd(ad.id) },
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                        modifier = Modifier.testTag("delete_ad_${ad.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "Hapus iklan",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(NivoraSpacing.Xs))
+                                        Text("Hapus", color = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }

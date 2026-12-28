@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.print.PrintAttributes
 import android.print.PrintManager
@@ -14,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.core.model.AdItem
+import com.example.core.model.AdPlacement
 import com.example.core.model.AdSize
 import com.example.core.model.AppDestination
 import com.example.core.model.AppSettings
@@ -95,6 +97,7 @@ class BrowserViewModel @JvmOverloads constructor(
     private val webViews = mutableMapOf<String, WebView>()
     private val liveWebViewOrder = ArrayDeque<String>()
     private val lastScrollPositions = mutableMapOf<String, Int>()
+    private val dismissedAdTabs = mutableSetOf<String>()
     private var maxLiveWebViews = 2
     private var accumulatedScrollDelta = 0
     private val _performanceProfile = MutableStateFlow(
@@ -242,6 +245,9 @@ class BrowserViewModel @JvmOverloads constructor(
     private val _addressBarVisible = MutableStateFlow(true)
     val addressBarVisible: StateFlow<Boolean> = _addressBarVisible.asStateFlow()
 
+    private val _browserAdVisible = MutableStateFlow(false)
+    val browserAdVisible: StateFlow<Boolean> = _browserAdVisible.asStateFlow()
+
     private val _findInPageVisible = MutableStateFlow(false)
     val findInPageVisible: StateFlow<Boolean> = _findInPageVisible.asStateFlow()
 
@@ -348,6 +354,16 @@ class BrowserViewModel @JvmOverloads constructor(
         onScrollChanged = { scrollY, deltaY ->
             val current = _activeTabId.value
             lastScrollPositions[current] = scrollY
+            val hasBrowserAd = _activeAds.value.any {
+                it.placement == AdPlacement.BROWSER || it.placement == AdPlacement.BOTH
+            }
+            if (hasBrowserAd && scrollY > 220 && current !in dismissedAdTabs) {
+                if (!_browserAdVisible.value) {
+                    _browserAdVisible.value = true
+                }
+            } else if (scrollY <= 48 && _browserAdVisible.value) {
+                _browserAdVisible.value = false
+            }
             if (scrollY <= 48) {
                 accumulatedScrollDelta = 0
                 if (!_addressBarVisible.value) {
@@ -591,6 +607,7 @@ class BrowserViewModel @JvmOverloads constructor(
         _destination.value = AppDestination.BROWSER
         _aiSummaryState.value = AiSummaryState.Idle
         _addressBarVisible.value = true
+        _browserAdVisible.value = false
         viewModelScope.launch { repository.saveTab(tab) }
         if (initialUrl.isNotBlank()) {
             val wv = getOrCreateWebView(tab.id)
@@ -603,6 +620,7 @@ class BrowserViewModel @JvmOverloads constructor(
         _activeTabId.value = tabId
         _destination.value = AppDestination.BROWSER
         _addressBarVisible.value = true
+        _browserAdVisible.value = false
         val wv = webViews[tabId]
         if (wv != null) {
             touchWebViewOrder(tabId)
@@ -662,8 +680,10 @@ class BrowserViewModel @JvmOverloads constructor(
         _omniboxVisible.value = false
         _destination.value = AppDestination.BROWSER
         _addressBarVisible.value = true
+        _browserAdVisible.value = false
         _aiSummaryState.value = AiSummaryState.Idle
         val tabId = _activeTabId.value
+        dismissedAdTabs.remove(tabId)
         val domain = UrlUtils.extractDomain(resolved)
         engine.markDirectUserNavigation(resolved)
 
@@ -854,6 +874,24 @@ class BrowserViewModel @JvmOverloads constructor(
     fun openGoogleSearchSignIn() {
         val googleLoginUrl = "https://accounts.google.com/ServiceLogin?continue=https://www.google.com"
         loadUrlInActiveTab(googleLoginUrl)
+    }
+
+    fun openInExternalBrowser(context: Context, url: String) {
+        val target = url.trim().ifBlank { "https://accounts.google.com/ServiceLogin?continue=https://www.google.com" }
+        val result = runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+        if (result.isFailure) {
+            showMessage("Tidak ada browser eksternal yang tersedia di perangkat ini.")
+        }
+    }
+
+    fun dismissInlineBrowserAd() {
+        dismissedAdTabs.add(_activeTabId.value)
+        _browserAdVisible.value = false
     }
 
     // --- Proteksi Situs Judi (Level 1-3) ---
@@ -1257,6 +1295,10 @@ class BrowserViewModel @JvmOverloads constructor(
         viewModelScope.launch { repository.setThemeMode(mode) }
     }
 
+    fun setEffectiveDarkTheme(useDark: Boolean) {
+        engine.applyTheme(webViews.values, useDark)
+    }
+
     fun setFontScale(scale: Int) {
         viewModelScope.launch {
             repository.setFontScale(scale)
@@ -1536,6 +1578,7 @@ class BrowserViewModel @JvmOverloads constructor(
         targetUrl: String,
         imageUrl: String?,
         size: AdSize,
+        placement: AdPlacement = AdPlacement.HOME,
         enabled: Boolean,
         onDone: (Boolean, String) -> Unit
     ) {
@@ -1550,6 +1593,7 @@ class BrowserViewModel @JvmOverloads constructor(
                 targetUrl = targetUrl,
                 imageUrl = imageUrl,
                 requestedSize = size,
+                placement = placement,
                 enabled = enabled,
                 ownerUid = uid,
                 role = role

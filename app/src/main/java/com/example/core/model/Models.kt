@@ -93,6 +93,12 @@ enum class AdSize(val label: String, val heightDp: Int, val partnerAllowed: Bool
     FULL("Kartu Promo", 240, false)
 }
 
+enum class AdPlacement(val label: String) {
+    HOME("Beranda"),
+    BROWSER("Browser"),
+    BOTH("Keduanya")
+}
+
 enum class GamblingLevel(val label: String) {
     LEVEL_1_VERIFIED("Daftar blokir terverifikasi"),
     LEVEL_2_HOST_HEURISTIC("Heuristik domain"),
@@ -324,6 +330,7 @@ data class AdItem(
     val targetUrl: String,
     val imageUrl: String? = null,
     val size: AdSize = AdSize.SMALL,
+    val placement: AdPlacement = AdPlacement.HOME,
     val enabled: Boolean = true,
     val ownerUid: String = "",
     val ownerRole: UserRole = UserRole.PARTNER,
@@ -466,6 +473,7 @@ data class AdDto(
     val targetUrl: String = "",
     val imageUrl: String? = null,
     val size: String = AdSize.SMALL.name,
+    val placement: String = AdPlacement.HOME.name,
     val enabled: Boolean = true,
     val ownerUid: String = "",
     val ownerRole: String = UserRole.PARTNER.name,

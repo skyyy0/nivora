@@ -78,9 +78,11 @@ import com.example.core.design.FloatingGlassBottomBar
 import com.example.core.design.NivoraColors
 import com.example.core.design.NivoraRadius
 import com.example.core.design.NivoraSpacing
+import com.example.core.model.AdItem
 import com.example.core.model.BlockedNavState
 import com.example.core.model.GamblingAlertState
 import com.example.core.model.TabState
+import com.example.core.model.UserRole
 import com.example.core.util.UrlUtils
 import com.example.data.remote.AiSummaryState
 import java.text.SimpleDateFormat
@@ -98,6 +100,9 @@ fun BrowserWebViewScreen(
     findInPageVisible: Boolean,
     aiSummaryState: AiSummaryState,
     gamblingAlert: GamblingAlertState?,
+    useDark: Boolean = false,
+    inlineAd: AdItem? = null,
+    inlineAdVisible: Boolean = false,
     provideWebView: (String) -> WebView,
     onBack: () -> Unit,
     onForward: () -> Unit,
@@ -116,6 +121,8 @@ fun BrowserWebViewScreen(
     onDismissAiSummary: () -> Unit,
     onOpenAiSource: (String) -> Unit,
     onCopyAiSummary: (String) -> Unit,
+    onDismissInlineAd: () -> Unit = {},
+    onOpenInlineAd: (String) -> Unit = {},
     onDismissBlockedNav: () -> Unit,
     onForceOpenBlockedNav: () -> Unit,
     onDismissGamblingWarning: () -> Unit,
@@ -130,7 +137,7 @@ fun BrowserWebViewScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(NivoraColors.LightBackground)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier
@@ -222,12 +229,12 @@ fun BrowserWebViewScreen(
                 }
             }
 
-            // Viewport konten web (WAJIB solid, tidak transparan!)
+            // Viewport konten web (WAJIB solid, menyesuaikan tema aktif agar tidak flash putih)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(NivoraColors.WebPageSolid)
+                    .background(MaterialTheme.colorScheme.background)
             ) {
                 val blocked = tab.blockedNavState
                 when {
@@ -271,12 +278,30 @@ fun BrowserWebViewScreen(
             }
         }
 
-        // Address bar ringkas glass melayang di atas bilah bawah
+        // Strip iklan bersponsor (muncul setelah pengguna scroll) & address bar ringkas glass melayang di atas bilah bawah
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
         ) {
+            AnimatedVisibility(
+                visible = inlineAd != null && inlineAdVisible && tab.blockedNavState == null,
+                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                    fadeIn(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
+                exit = slideOutVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)) { it / 2 } +
+                    fadeOut(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium))
+            ) {
+                inlineAd?.let { ad ->
+                    InlineBrowserAdStrip(
+                        ad = ad,
+                        darkSurface = useDark,
+                        onOpen = { onOpenInlineAd(ad.targetUrl) },
+                        onDismiss = onDismissInlineAd,
+                        modifier = Modifier.padding(horizontal = NivoraSpacing.Lg, vertical = NivoraSpacing.Xs)
+                    )
+                }
+            }
+
             AnimatedVisibility(
                 visible = addressBarVisible,
                 enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
@@ -291,6 +316,7 @@ fun BrowserWebViewScreen(
                     canGoForward = tab.canGoForward,
                     blockedCountForDomain = blockedCountForDomain,
                     hasGamblingAlert = tab.gamblingBlockedCount > 0 || tab.gamblingWarningDomain != null,
+                    darkSurface = useDark,
                     onShieldClick = onShieldClick,
                     onAddressClick = onAddressClick,
                     onForwardClick = onForward,
@@ -309,7 +335,7 @@ fun BrowserWebViewScreen(
                 onPlusLongClick = onAddressClick,
                 onLastAction = onMenuClick,
                 lastActionIsSettings = false,
-                lightSurface = true
+                lightSurface = !useDark
             )
         }
     }
@@ -396,7 +422,7 @@ private fun BlockedSiteScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NivoraColors.LightBackground)
+            .background(MaterialTheme.colorScheme.background)
             .padding(NivoraSpacing.Xxl)
             .testTag("gambling_blocked_screen"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -412,7 +438,7 @@ private fun BlockedSiteScreen(
         Text(
             text = "Situs diblokir",
             style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
-            color = NivoraColors.LightOnSurface
+            color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(modifier = Modifier.height(NivoraSpacing.Sm))
         Text(
@@ -423,8 +449,8 @@ private fun BlockedSiteScreen(
         Spacer(modifier = Modifier.height(NivoraSpacing.Md))
         Surface(
             shape = RoundedCornerShape(NivoraRadius.Card),
-            color = NivoraColors.LightSurface,
-            border = BorderStroke(1.dp, NivoraColors.LightOutline)
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(
                 modifier = Modifier
@@ -435,18 +461,18 @@ private fun BlockedSiteScreen(
                 Text(
                     text = "Kategori: ${state.category}",
                     style = MaterialTheme.typography.labelLarge,
-                    color = NivoraColors.LightOnSurface
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "Aturan cocok: ${state.rule}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = NivoraColors.LightOnSurfaceMuted
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
                 Text(
                     text = state.reason,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = NivoraColors.LightOnSurfaceMuted
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -692,7 +718,7 @@ private fun ErrorStateCard(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NivoraColors.LightBackground)
+            .background(MaterialTheme.colorScheme.background)
             .padding(NivoraSpacing.Xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -700,20 +726,20 @@ private fun ErrorStateCard(
         Icon(
             imageVector = Icons.Rounded.WifiOff,
             contentDescription = null,
-            tint = NivoraColors.LightPrimary,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(48.dp)
         )
         Spacer(modifier = Modifier.height(NivoraSpacing.Lg))
         Text(
             text = "Halaman gagal dimuat",
             style = MaterialTheme.typography.headlineMedium,
-            color = NivoraColors.LightOnSurface
+            color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(modifier = Modifier.height(NivoraSpacing.Sm))
         Text(
             text = url,
             style = MaterialTheme.typography.labelSmall,
-            color = NivoraColors.LightOnSurfaceMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -721,7 +747,7 @@ private fun ErrorStateCard(
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = NivoraColors.LightOnSurfaceMuted
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(NivoraSpacing.Xxl))
         Button(
@@ -744,6 +770,85 @@ private fun ErrorStateCard(
         Spacer(modifier = Modifier.height(NivoraSpacing.Sm))
         TextButton(onClick = onCopyError) {
             Text(stringResource(R.string.action_copy_error))
+        }
+    }
+}
+
+@Composable
+private fun InlineBrowserAdStrip(
+    ad: AdItem,
+    darkSurface: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (darkSurface) NivoraColors.GlassBarDarkOverlay else MaterialTheme.colorScheme.surface
+    val borderColor = if (darkSurface) NivoraColors.GlassSpecularBorder else MaterialTheme.colorScheme.outline
+    val titleColor = if (darkSurface) NivoraColors.GlassOnWallpaper else MaterialTheme.colorScheme.onSurface
+    val metaColor = if (darkSurface) NivoraColors.GlassOnWallpaperMuted else MaterialTheme.colorScheme.onSurfaceVariant
+    val pillTint = if (ad.ownerRole == UserRole.DEVELOPER) NivoraColors.DeveloperBadgeRed else NivoraColors.PartnerBadgeGold
+    val pillLabel = if (ad.ownerRole == UserRole.DEVELOPER) "Iklan Resmi" else "Iklan Partner"
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("inline_browser_ad_strip"),
+        shape = RoundedCornerShape(NivoraRadius.Small),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpen)
+                .padding(start = NivoraSpacing.Md, end = 2.dp, top = NivoraSpacing.Xs, bottom = NivoraSpacing.Xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Xs)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(NivoraRadius.Pill),
+                        color = pillTint.copy(alpha = 0.18f)
+                    ) {
+                        Text(
+                            text = pillLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = pillTint,
+                            modifier = Modifier.padding(horizontal = NivoraSpacing.Sm, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = UrlUtils.extractDomain(ad.targetUrl),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = metaColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = ad.title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("inline_browser_ad_dismiss")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Tutup iklan",
+                    tint = metaColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

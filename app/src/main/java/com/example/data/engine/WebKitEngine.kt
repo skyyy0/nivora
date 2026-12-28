@@ -17,6 +17,8 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.example.core.model.BlockedLogItem
 import com.example.core.model.CookieItem
 import com.example.core.model.DownloadRequest
@@ -77,6 +79,8 @@ class WebKitEngine(
     private var scrollDeltaThresholdPx: Int = 6
     @Volatile
     private var offscreenPreRasterEnabled: Boolean = true
+    @Volatile
+    private var darkThemeEnabled: Boolean = true
     private var attachedWebView: WebView? = null
     private val cookieManager: CookieManager = CookieManager.getInstance()
 
@@ -86,6 +90,30 @@ class WebKitEngine(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             liveWebViews.forEach { wv ->
                 runCatching { wv.settings.offscreenPreRaster = offscreenPreRasterEnabled }
+            }
+        }
+    }
+
+    fun applyTheme(liveWebViews: Collection<WebView>, useDark: Boolean) {
+        darkThemeEnabled = useDark
+        liveWebViews.forEach { wv ->
+            applyThemeToWebView(wv, useDark)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyThemeToWebView(webView: WebView, useDark: Boolean) {
+        runCatching {
+            val bgColor = if (useDark) 0xFF141422.toInt() else 0xFFFFFFFF.toInt()
+            webView.setBackgroundColor(bgColor)
+            val s = webView.settings
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, useDark)
+            } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                WebSettingsCompat.setForceDark(
+                    s,
+                    if (useDark) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                )
             }
         }
     }
@@ -118,6 +146,7 @@ class WebKitEngine(
 
             // LAYER_TYPE_NONE membiarkan Chromium Viz/Skia langsung menggambar ke RenderNode GPU tanpa double-copy FBO
             setLayerType(View.LAYER_TYPE_NONE, null)
+            applyThemeToWebView(this, darkThemeEnabled)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 settings.offscreenPreRaster = offscreenPreRasterEnabled
             }

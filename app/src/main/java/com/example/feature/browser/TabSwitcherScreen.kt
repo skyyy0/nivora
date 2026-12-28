@@ -25,13 +25,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
@@ -68,7 +70,7 @@ import com.example.core.design.NivoraSpacing
 import com.example.core.model.TabState
 import com.example.core.util.UrlUtils
 
-/** Layar Tab Switcher v1.0.1 dengan gestur swipe ke atas untuk menutup tab dan lencana proteksi judi. */
+/** Layar Tab Switcher dengan grid 2 kolom adaptif yang rapi dari atas dan gestur swipe ke atas untuk menutup tab. */
 @Composable
 fun TabSwitcherScreen(
     tabs: List<TabState>,
@@ -104,15 +106,25 @@ fun TabSwitcherScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = NivoraSpacing.Md),
+                    .padding(top = NivoraSpacing.Md, bottom = NivoraSpacing.Sm),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${tabs.size} tab • Geser ke atas untuk tutup",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NivoraColors.GlassOnWallpaperMuted
-                )
+                Column {
+                    Text(
+                        text = "Tab Terbuka (${tabs.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = NivoraColors.GlassOnWallpaper
+                    )
+                    Text(
+                        text = "Geser kartu ke atas untuk menutup tab",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NivoraColors.GlassOnWallpaperMuted
+                    )
+                }
                 if (hasClosedTab) {
                     TextButton(
                         onClick = onReopenClosedTab,
@@ -126,25 +138,30 @@ fun TabSwitcherScreen(
                         )
                         Spacer(modifier = Modifier.width(NivoraSpacing.Xs))
                         Text(
-                            text = "Buka tab tertutup",
+                            text = "Pulihkan",
                             color = NivoraColors.GlassOnWallpaper
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 156.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(2.2f),
-                verticalArrangement = Arrangement.spacedBy(NivoraSpacing.Md, Alignment.Bottom),
-                contentPadding = PaddingValues(bottom = 116.dp)
+                    .weight(1f)
+                    .graphicsLayer {},
+                verticalArrangement = Arrangement.spacedBy(NivoraSpacing.Md),
+                horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Md),
+                contentPadding = PaddingValues(top = NivoraSpacing.Sm, bottom = 176.dp)
             ) {
-                itemsIndexed(tabs, key = { _, tab -> tab.id }) { index, tab ->
+                itemsIndexed(
+                    items = tabs,
+                    key = { _, tab -> tab.id },
+                    contentType = { _, _ -> "tab_grid_card" }
+                ) { index, tab ->
                     val isActive = tab.id == activeTabId
-                    TabCarouselCard(
+                    TabGridCard(
                         tab = tab,
                         isActive = isActive,
                         accentColor = tabAccentColor(tab.accentIndex + index),
@@ -160,7 +177,7 @@ fun TabSwitcherScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(end = NivoraSpacing.Lg, bottom = 96.dp)
+                .padding(end = NivoraSpacing.Lg, bottom = 100.dp)
                 .size(56.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onNewTab)
@@ -197,7 +214,7 @@ fun TabSwitcherScreen(
 }
 
 @Composable
-private fun TabCarouselCard(
+private fun TabGridCard(
     tab: TabState,
     isActive: Boolean,
     accentColor: Color,
@@ -210,36 +227,37 @@ private fun TabCarouselCard(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "tab_swipe_offset"
     )
-    val cardAlpha = (1f + animatedOffset / 340f).coerceIn(0.25f, 1f)
+    val cardAlpha = (1f + animatedOffset / 300f).coerceIn(0.25f, 1f)
     val borderWidth by animateDpAsState(
         targetValue = if (isActive) 2.dp else 1.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "tab_card_border"
     )
     val domain = if (tab.isNewTab) "Tab Baru" else UrlUtils.extractDomain(tab.url).ifBlank { tab.title }
+    val initial = domain.firstOrNull()?.uppercaseChar()?.toString() ?: "N"
     val hasGamblingBadge = tab.gamblingBlockedCount > 0 || tab.gamblingWarningDomain != null || tab.blockedNavState != null
+    val cardShape = remember { RoundedCornerShape(NivoraRadius.Card) }
+    val headerBrush = remember(accentColor) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                accentColor.copy(alpha = 0.92f),
+                accentColor.copy(alpha = 0.72f)
+            )
+        )
+    }
 
-    Box(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 translationY = animatedOffset
                 alpha = cardAlpha
             }
-            .height(108.dp)
-            .clip(RoundedCornerShape(NivoraRadius.Card))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.88f),
-                        accentColor.copy(alpha = 0.62f)
-                    )
-                )
-            )
+            .height(152.dp)
             .pointerInput(tab.id) {
                 detectVerticalDragGestures(
                     onDragEnd = {
-                        if (dragOffsetY < -140f) {
+                        if (dragOffsetY < -120f) {
                             onClose()
                         } else {
                             dragOffsetY = 0f
@@ -253,98 +271,149 @@ private fun TabCarouselCard(
                     }
                 )
             }
+            .clip(cardShape)
             .clickable(onClick = onClick)
-            .testTag("tab_card_${tab.id}")
+            .testTag("tab_card_${tab.id}"),
+        shape = cardShape,
+        color = NivoraColors.GlassDarkTint,
+        border = BorderStroke(
+            borderWidth,
+            if (isActive) NivoraColors.GlassCardBorderActive else NivoraColors.GlassSpecularBorder
+        )
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(NivoraRadius.Card),
-            color = Color.Transparent,
-            border = BorderStroke(
-                borderWidth,
-                if (isActive) NivoraColors.GlassCardBorderActive else NivoraColors.GlassBorderSubtle
-            )
-        ) {
-            Column(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header kartu tab: ikon inisial domain + nama host + tombol tutup 48dp
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = NivoraSpacing.Lg, vertical = NivoraSpacing.Md),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(headerBrush)
+                    .padding(start = NivoraSpacing.Md, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(NivoraColors.GlassDotLight),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Sm)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Xs)) {
-                            repeat(3) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(NivoraColors.GlassDotLight)
-                                )
-                            }
-                        }
-                        if (hasGamblingBadge) {
-                            Surface(
-                                shape = RoundedCornerShape(NivoraRadius.Pill),
-                                color = NivoraColors.StatusDanger.copy(alpha = 0.85f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = NivoraSpacing.Sm, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Xs)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = "Proteksi situs judi aktif di tab ini",
-                                        tint = NivoraColors.GlassOnWallpaper,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = if (tab.gamblingBlockedCount > 0) "${tab.gamblingBlockedCount} diblokir" else "Peringatan",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = NivoraColors.GlassOnWallpaper
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag("tab_close_${tab.id}")
-                    ) {
+                    if (tab.isNewTab) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Tutup tab",
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = null,
                             tint = NivoraColors.GlassOnWallpaper,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(14.dp)
+                        )
+                    } else {
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = NivoraColors.GlassOnWallpaper
                         )
                     }
                 }
-
-                Column {
-                    Text(
-                        text = domain,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
-                        color = NivoraColors.GlassOnWallpaper,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Spacer(modifier = Modifier.width(NivoraSpacing.Sm))
+                Text(
+                    text = domain,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = NivoraColors.GlassOnWallpaper,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("tab_close_${tab.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Tutup tab",
+                        tint = NivoraColors.GlassOnWallpaper,
+                        modifier = Modifier.size(17.dp)
                     )
-                    if (!tab.isNewTab && tab.title.isNotBlank() && tab.title != domain) {
+                }
+            }
+
+            // Area isi kartu preview tab yang rapi & konsisten
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(NivoraSpacing.Md),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (tab.isNewTab) "Halaman Beranda Nivora" else tab.title.ifBlank { domain },
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 18.sp
+                    ),
+                    color = NivoraColors.GlassOnWallpaper,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isActive) {
+                        Surface(
+                            shape = RoundedCornerShape(NivoraRadius.Pill),
+                            color = NivoraColors.AmberGlow.copy(alpha = 0.24f)
+                        ) {
+                            Text(
+                                text = "Aktif",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = NivoraColors.GlassOnWallpaper,
+                                modifier = Modifier.padding(horizontal = NivoraSpacing.Sm, vertical = 2.dp)
+                            )
+                        }
+                    } else {
                         Text(
-                            text = tab.title,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                            text = if (tab.isNewTab) "Beranda" else domain,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = NivoraColors.GlassOnWallpaperMuted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                    }
+
+                    if (hasGamblingBadge) {
+                        Surface(
+                            shape = RoundedCornerShape(NivoraRadius.Pill),
+                            color = NivoraColors.StatusDanger.copy(alpha = 0.88f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = NivoraSpacing.Sm, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = "Proteksi situs judi aktif",
+                                    tint = NivoraColors.GlassOnWallpaper,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = if (tab.gamblingBlockedCount > 0) "${tab.gamblingBlockedCount}" else "!",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = NivoraColors.GlassOnWallpaper
+                                )
+                            }
+                        }
                     }
                 }
             }

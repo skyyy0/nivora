@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.R
 import com.example.core.model.AdDto
 import com.example.core.model.AdItem
+import com.example.core.model.AdPlacement
 import com.example.core.model.AdSize
 import com.example.core.model.PartnerContentDto
 import com.example.core.model.PartnerLockedItem
@@ -80,6 +81,7 @@ class AdsAndPartnerRepository(context: Context) {
         targetUrl: String,
         imageUrl: String?,
         requestedSize: AdSize,
+        placement: AdPlacement = AdPlacement.HOME,
         enabled: Boolean,
         ownerUid: String,
         role: UserRole
@@ -114,6 +116,7 @@ class AdsAndPartnerRepository(context: Context) {
                     put("targetUrl", cleanUrl.take(2048))
                     if (cleanImage != null) put("imageUrl", cleanImage.take(2048))
                     put("size", effectiveSize.name)
+                    put("placement", placement.name)
                     put("enabled", enabled)
                     put("ownerUid", ownerUid)
                     put("ownerRole", role.name)
@@ -128,6 +131,7 @@ class AdsAndPartnerRepository(context: Context) {
                     put("targetUrl", cleanUrl.take(2048))
                     if (cleanImage != null) put("imageUrl", cleanImage.take(2048)) else put("imageUrl", FieldValue.delete())
                     put("size", effectiveSize.name)
+                    put("placement", placement.name)
                     put("enabled", enabled)
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
@@ -228,6 +232,7 @@ class AdsAndPartnerRepository(context: Context) {
             targetUrl = dto.targetUrl,
             imageUrl = dto.imageUrl,
             size = AdSize.entries.firstOrNull { it.name == dto.size } ?: AdSize.SMALL,
+            placement = AdPlacement.entries.firstOrNull { it.name == dto.placement } ?: AdPlacement.HOME,
             enabled = dto.enabled,
             ownerUid = dto.ownerUid,
             ownerRole = UserRole.entries.firstOrNull { it.name == dto.ownerRole } ?: UserRole.PARTNER,

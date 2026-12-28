@@ -81,6 +81,7 @@ import com.example.core.design.LocalNivoraConfig
 import com.example.core.design.NivoraRadius
 import com.example.core.design.NivoraSpacing
 import com.example.core.design.NivoraTheme
+import com.example.core.model.AdPlacement
 import com.example.core.model.AppDestination
 import com.example.core.model.ThemeMode
 import com.example.core.util.UrlUtils
@@ -143,6 +144,10 @@ class MainActivity : ComponentActivity() {
                 applyHighRefreshRatePreference(allowHighRefresh)
             }
 
+            LaunchedEffect(useDark) {
+                vm.setEffectiveDarkTheme(useDark)
+            }
+
             NivoraTheme(
                 darkTheme = useDark,
                 enableGlassBlur = perfProfile.enableGlassBlur,
@@ -152,7 +157,7 @@ class MainActivity : ComponentActivity() {
                 transitionDurationMs = perfProfile.transitionDurationMs,
                 refreshRateHz = perfProfile.specs.maxRefreshRateHz
             ) {
-                NivoraAppRoot(vm = vm)
+                NivoraAppRoot(vm = vm, useDark = useDark)
             }
         }
     }
@@ -216,7 +221,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NivoraAppRoot(vm: BrowserViewModel) {
+private fun NivoraAppRoot(vm: BrowserViewModel, useDark: Boolean) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
@@ -411,6 +416,13 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     val findInPageVisible by vm.findInPageVisible.collectAsStateWithLifecycle()
                     val aiSummaryState by vm.aiSummaryState.collectAsStateWithLifecycle()
                     val gamblingAlert by vm.gamblingAlert.collectAsStateWithLifecycle()
+                    val activeAds by vm.activeAds.collectAsStateWithLifecycle()
+                    val browserAdVisible by vm.browserAdVisible.collectAsStateWithLifecycle()
+                    val inlineAd = remember(activeAds) {
+                        activeAds.firstOrNull {
+                            it.placement == AdPlacement.BROWSER || it.placement == AdPlacement.BOTH
+                        }
+                    }
                     BrowserWebViewScreen(
                         tab = activeTab,
                         tabCount = tabs.size,
@@ -419,6 +431,9 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                         findInPageVisible = findInPageVisible,
                         aiSummaryState = aiSummaryState,
                         gamblingAlert = gamblingAlert,
+                        useDark = useDark,
+                        inlineAd = inlineAd,
+                        inlineAdVisible = browserAdVisible,
                         provideWebView = vm::getOrCreateWebView,
                         onBack = { vm.goBack() },
                         onForward = vm::goForward,
@@ -437,6 +452,8 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                         onDismissAiSummary = vm::dismissAiSummary,
                         onOpenAiSource = vm::loadUrlInActiveTab,
                         onCopyAiSummary = { text -> vm.copyToClipboard(context, "Ringkasan", text) },
+                        onDismissInlineAd = vm::dismissInlineBrowserAd,
+                        onOpenInlineAd = vm::loadUrlInActiveTab,
                         onDismissBlockedNav = vm::dismissBlockedNavBack,
                         onForceOpenBlockedNav = vm::forceOpenBlockedDomain,
                         onDismissGamblingWarning = vm::dismissGamblingWarning,
@@ -575,6 +592,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     onOpenDownloads = { vm.navigateTo(AppDestination.DOWNLOADS) },
                     onOpenUrl = vm::loadUrlInActiveTab,
                     onOpenGoogleSearchLogin = vm::openGoogleSearchSignIn,
+                    onOpenInExternalBrowser = { url -> vm.openInExternalBrowser(context, url) },
                     onSyncNow = vm::triggerManualSync,
                     onBeforeSignOut = { vm.detachCloudSync() },
                     onClearLocalOnSignOut = vm::clearLocalDataOnSignOut,

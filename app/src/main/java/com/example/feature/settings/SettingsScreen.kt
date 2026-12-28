@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -116,6 +117,7 @@ fun SettingsScreen(
     onOpenDownloads: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenGoogleSearchLogin: () -> Unit,
+    onOpenInExternalBrowser: (String) -> Unit = {},
     onSyncNow: () -> Unit,
     onBeforeSignOut: suspend () -> Unit,
     onClearLocalOnSignOut: () -> Unit,
@@ -155,6 +157,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .graphicsLayer {}
                     .padding(horizontal = NivoraSpacing.Lg),
                 verticalArrangement = Arrangement.spacedBy(NivoraSpacing.Md)
             ) {
@@ -346,8 +349,21 @@ fun SettingsScreen(
                                 Text("Masuk Google di browser (Search)")
                             }
                             Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
+                            OutlinedButton(
+                                onClick = {
+                                    onOpenInExternalBrowser("https://accounts.google.com/ServiceLogin?continue=https://www.google.com")
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_google_external_chrome_button")
+                            ) {
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(NivoraSpacing.Xs))
+                                Text("Buka di Chrome (pilih akun HP)")
+                            }
+                            Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
                             Text(
-                                text = "Login akun aplikasi tidak otomatis membagikan cookie sesi ke Google Search demi keamanan Google. Gunakan tombol di atas untuk masuk sekali di browser.",
+                                text = "Demi keamanan Google, WebView tidak dapat membaca daftar akun Google dari sistem HP secara langsung. Masuk langsung di Nivora untuk sesi di sini, atau buka di Chrome untuk memakai pemilih akun HP.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -408,6 +424,7 @@ fun SettingsScreen(
                         }
 
                         if (gamblingLogs.isNotEmpty()) {
+                            val recentLogs = remember(gamblingLogs) { gamblingLogs.take(5) }
                             Spacer(modifier = Modifier.height(NivoraSpacing.Md))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -419,7 +436,7 @@ fun SettingsScreen(
                                     Text("Bersihkan")
                                 }
                             }
-                            gamblingLogs.take(5).forEach { log ->
+                            recentLogs.forEach { log ->
                                 Column(modifier = Modifier.padding(vertical = NivoraSpacing.Xs)) {
                                     Text(
                                         text = "${log.action.label}: ${log.domain}",
@@ -730,10 +747,12 @@ private fun SectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val border = remember(outlineColor) { BorderStroke(1.dp, outlineColor) }
     Surface(
         shape = RoundedCornerShape(NivoraRadius.Card),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline)
+        border = border
     ) {
         Column(
             modifier = Modifier

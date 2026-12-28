@@ -117,6 +117,7 @@ service cloud.firestore {
              isValidHttpUrl(data.targetUrl) &&
              (!( 'imageUrl' in data) || isValidHttpUrl(data.imageUrl)) &&
              data.size in ['SMALL', 'MEDIUM', 'LARGE', 'BANNER', 'FULL'] &&
+             (!('placement' in data) || data.placement in ['HOME', 'BROWSER', 'BOTH']) &&
              data.enabled is bool &&
              data.ownerUid is string && data.ownerUid == request.auth.uid &&
              data.ownerRole in ['PARTNER', 'DEVELOPER'] &&
@@ -141,7 +142,7 @@ service cloud.firestore {
 
       allow create: if isValidId(adId) &&
                        incoming().keys().hasAll(['title', 'targetUrl', 'size', 'enabled', 'ownerUid', 'ownerRole', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['title', 'description', 'targetUrl', 'imageUrl', 'size', 'enabled', 'ownerUid', 'ownerRole', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'targetUrl', 'imageUrl', 'size', 'placement', 'enabled', 'ownerUid', 'ownerRole', 'createdAt', 'updatedAt']) &&
                        isValidAd(incoming()) &&
                        (
                          (isDeveloper() && incoming().ownerRole == 'DEVELOPER') ||
@@ -153,7 +154,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().ownerRole == existing().ownerRole &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'targetUrl', 'imageUrl', 'size', 'enabled', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'targetUrl', 'imageUrl', 'size', 'placement', 'enabled', 'updatedAt']) &&
                        (
                          isDeveloper() ||
                          (isPartner() && existing().ownerUid == request.auth.uid && incoming().size == 'SMALL')

@@ -92,20 +92,11 @@ fun AmbientWallpaperBackdrop(
     val config = LocalNivoraConfig.current
     val useRealBlur = blurred && config.enableGlassBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            NivoraColors.TwilightDeep,
-                            NivoraColors.TwilightMid,
-                            NivoraColors.WarmBronze
-                        )
-                    )
-                )
-        )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(NivoraColors.TwilightDeep)
+    ) {
         Image(
             painter = painterResource(R.drawable.img_nivora_wallpaper_1798442883269),
             contentDescription = null,
@@ -118,7 +109,7 @@ fun AmbientWallpaperBackdrop(
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .blur(10.dp)
                     } else {
-                        Modifier
+                        Modifier.graphicsLayer {}
                     }
                 )
         )
@@ -151,24 +142,33 @@ fun LiquidGlassSurface(
     borderWidth: Dp = 1.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val compactDraw = LocalNivoraConfig.current.compactCardDraw
-    val fillBrush = remember(fillColor) {
-        Brush.verticalGradient(
-            colors = listOf(
-                fillColor.copy(alpha = (fillColor.alpha + 0.10f).coerceAtMost(0.95f)),
-                fillColor
+    val config = LocalNivoraConfig.current
+    val useLightDraw = config.compactCardDraw || !config.useHeavyShadows
+    val fillBrush = remember(fillColor, useLightDraw) {
+        if (useLightDraw) {
+            null
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    fillColor.copy(alpha = (fillColor.alpha + 0.08f).coerceAtMost(0.95f)),
+                    fillColor
+                )
             )
-        )
+        }
     }
     val borderStroke = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
+    val bgModifier = if (fillBrush != null) {
+        Modifier.background(fillBrush)
+    } else {
+        Modifier.background(fillColor)
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(fillBrush)
+            .then(bgModifier)
             .border(borderStroke, shape),
         content = {
-            if (!compactDraw) {
-                // Pantulan specular tipis di sisi atas (dilewati di mode Ringan untuk hemat overdraw GPU)
+            if (!useLightDraw) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -303,6 +303,7 @@ fun FloatingGlassBottomBar(
 
     Column(
         modifier = modifier
+            .graphicsLayer {}
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = NivoraSpacing.Lg, vertical = NivoraSpacing.Md),
@@ -518,6 +519,7 @@ fun FloatingCompactAddressBar(
     canGoForward: Boolean,
     blockedCountForDomain: Int,
     hasGamblingAlert: Boolean = false,
+    darkSurface: Boolean = false,
     onShieldClick: () -> Unit,
     onAddressClick: () -> Unit,
     onForwardClick: () -> Unit,
@@ -525,6 +527,11 @@ fun FloatingCompactAddressBar(
     modifier: Modifier = Modifier
 ) {
     val useHeavyShadows = LocalNivoraConfig.current.useHeavyShadows
+    val barColor = if (darkSurface) NivoraColors.GlassBarDarkOverlay else NivoraColors.GlassBarLightOverlay
+    val borderColor = if (darkSurface) NivoraColors.GlassSpecularBorder else NivoraColors.GlassSpecularHighlight
+    val primaryTextColor = if (darkSurface) NivoraColors.GlassOnWallpaper else NivoraColors.LightOnSurface
+    val mutedTextColor = if (darkSurface) NivoraColors.GlassOnWallpaperMuted else NivoraColors.LightOnSurfaceMuted
+    val accentColor = if (darkSurface) NivoraColors.AmberGlow else NivoraColors.LightPrimary
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -532,8 +539,8 @@ fun FloatingCompactAddressBar(
             .height(52.dp)
             .testTag("compact_address_bar"),
         shape = RoundedCornerShape(NivoraRadius.Card),
-        color = NivoraColors.GlassBarLightOverlay,
-        border = BorderStroke(1.dp, NivoraColors.GlassSpecularHighlight),
+        color = barColor,
+        border = BorderStroke(1.dp, borderColor),
         shadowElevation = if (useHeavyShadows) 4.dp else 1.dp
     ) {
         val animatedProgress by animateFloatAsState(
@@ -552,7 +559,7 @@ fun FloatingCompactAddressBar(
                             scaleX = animatedProgress
                             transformOrigin = TransformOrigin(0f, 0.5f)
                         }
-                        .background(NivoraColors.LightPrimary)
+                        .background(accentColor)
                 )
             }
             Row(
@@ -571,7 +578,7 @@ fun FloatingCompactAddressBar(
                         tint = when {
                             hasGamblingAlert -> NivoraColors.StatusWarning
                             blockedCountForDomain > 0 -> NivoraColors.StatusSafe
-                            else -> NivoraColors.LightPrimary
+                            else -> accentColor
                         },
                         modifier = Modifier.size(20.dp)
                     )
@@ -589,7 +596,7 @@ fun FloatingCompactAddressBar(
                     Text(
                         text = domain.ifBlank { "halaman web" },
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                        color = NivoraColors.LightOnSurface,
+                        color = primaryTextColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -603,7 +610,7 @@ fun FloatingCompactAddressBar(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = stringResource(R.string.action_forward),
-                                tint = NivoraColors.LightOnSurfaceMuted,
+                                tint = mutedTextColor,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -617,7 +624,7 @@ fun FloatingCompactAddressBar(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = stringResource(R.string.action_new_tab),
-                        tint = NivoraColors.LightOnSurface,
+                        tint = primaryTextColor,
                         modifier = Modifier.size(20.dp)
                     )
                 }
