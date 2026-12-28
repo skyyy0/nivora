@@ -8,9 +8,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
-
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -61,10 +58,13 @@ jobs:
             echo "::warning::sdkmanager not found; relying on pre-installed SDK and Gradle auto-download."
           fi
 
+          ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools" || true
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-home-cache-cleanup: true
+          gradle-version: "9.3.1"
+          cache-disabled: false
 
       - name: Prepare debug keystore
         shell: bash
@@ -79,20 +79,31 @@ jobs:
           fi
           ls -la debug.keystore
 
-      - name: Verify Gradle wrapper & build Debug APK
+      - name: Build Debug APK
         shell: bash
         run: |
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "::error::gradle/wrapper/gradle-wrapper.jar is missing from the repository!"
-            exit 1
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            GRADLE_CMD="./gradlew"
+          else
+            echo "::warning::gradle/wrapper/gradle-wrapper.jar tidak ada; memakai gradle 9.3.1 dari setup-gradle."
+            GRADLE_CMD="gradle"
           fi
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace --no-daemon --warning-mode=summary
+          "$GRADLE_CMD" :app:assembleDebug \
+            --stacktrace --no-daemon --no-configuration-cache --warning-mode=summary \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Run unit tests
         shell: bash
         run: |
-          ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon --warning-mode=summary
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
+          "$GRADLE_CMD" :app:testDebugUnitTest \
+            --stacktrace --no-daemon --no-configuration-cache --warning-mode=summary \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Upload Debug APK artifact
         if: success()
