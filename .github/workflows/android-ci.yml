@@ -143,6 +143,13 @@ jobs:
             exit "$BUILD_EXIT"
           fi
 
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nivora-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
       - name: Run unit tests
         shell: bash
         run: |
@@ -152,34 +159,42 @@ jobs:
             GRADLE_CMD="gradle"
           fi
 
-          set +e
-          "$GRADLE_CMD" :app:testDebugUnitTest \
-            --no-daemon \
-            --no-configuration-cache \
-            --max-workers=2 \
-            --warning-mode=summary \
-            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
-            2>&1 | tee /tmp/test.log
-          TEST_EXIT="${PIPESTATUS[0]}"
-          set -e
+          TEST_EXIT=1
+          for attempt in 1 2 3; do
+            echo "Running unit tests (attempt $attempt/3)..."
+            set +e
+            "$GRADLE_CMD" :app:testDebugUnitTest \
+              --no-daemon \
+              --no-configuration-cache \
+              --max-workers=2 \
+              --warning-mode=summary \
+              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+              -Dorg.gradle.internal.http.connectionTimeout=120000 \
+              -Dorg.gradle.internal.http.socketTimeout=120000 \
+              2>&1 | tee /tmp/test.log
+            TEST_EXIT="${PIPESTATUS[0]}"
+            set -e
+            if [ "$TEST_EXIT" -eq 0 ]; then
+              break
+            fi
+            # Only retry if failure looks like a network/download issue
+            if grep -qE "Could not GET|Could not download|Connection reset|Read timed out|502|503|504" /tmp/test.log; then
+              echo "::warning::Transient download error on attempt $attempt/3; retrying in 10s..."
+              sleep 10
+            else
+              break
+            fi
+          done
 
           if [ "$TEST_EXIT" -ne 0 ]; then
             {
               echo "### Ringkasan Error Unit Test"
               echo '```'
-              grep -E "FAILURE:|What went wrong:|Execution failed|Caused by:|FAILED|OutOfMemory" /tmp/test.log | head -n 35 || tail -n 35 /tmp/test.log
+              grep -E "FAILURE:|What went wrong:|Execution failed|Caused by:|FAILED|OutOfMemory|Could not GET|Could not download" /tmp/test.log | head -n 35 || tail -n 35 /tmp/test.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             exit "$TEST_EXIT"
           fi
-
-      - name: Upload Debug APK artifact
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nivora-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
 
       - name: Upload diagnostic logs on failure
         if: failure()
