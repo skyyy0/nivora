@@ -61,16 +61,22 @@ import com.example.data.remote.ReleaseCheckerClient
 import com.example.data.remote.SuggestionClient
 import com.example.data.repository.NivoraRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val THIRTY_MINUTES_MS = 30L * 60L * 1000L
 private const val TWENTY_FOUR_HOURS_MS = 24L * 60L * 60L * 1000L
@@ -95,6 +101,15 @@ class BrowserViewModel @JvmOverloads constructor(
         DevicePerformanceEngine.quickEstimate(application.applicationContext)
     )
     val performanceProfile: StateFlow<DevicePerformanceProfile> = _performanceProfile.asStateFlow()
+    private val _calibrationVisible = MutableStateFlow(false)
+    val calibrationVisible: StateFlow<Boolean> = _calibrationVisible.asStateFlow()
+    private val _calibrationInProgress = MutableStateFlow(false)
+    val calibrationInProgress: StateFlow<Boolean> = _calibrationInProgress.asStateFlow()
+    private val _calibrationStatus = MutableStateFlow("Menyiapkan pemeriksaan hardware...")
+    val calibrationStatus: StateFlow<String> = _calibrationStatus.asStateFlow()
+    private val pendingBlockedLogs = ConcurrentLinkedQueue<BlockedLogItem>()
+    private val pendingBlockedCount = AtomicInteger(0)
+    private var blockedFlushJob: Job? = null
     private var activeSyncJob: Job? = null
     private var adsJob: Job? = null
     private var partnerJob: Job? = null
@@ -137,11 +152,16 @@ class BrowserViewModel @JvmOverloads constructor(
         emptyList()
     )
 
-    val blockedLog: StateFlow<List<BlockedLogItem>> = repository.blockedLogFlow.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000L),
-        emptyList()
-    )
+    @OptIn(FlowPreview::class)
+    val blockedLog: StateFlow<List<BlockedLogItem>> = repository.blockedLogFlow
+        .conflate()
+        .debounce(250L)
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            emptyList()
+        )
 
     val whitelistDomains: StateFlow<Set<String>> = repository.whitelistDomainsFlow.stateIn(
         viewModelScope,
@@ -173,17 +193,27 @@ class BrowserViewModel @JvmOverloads constructor(
         emptyList()
     )
 
-    val blockedCount24h: StateFlow<Int> = repository.observeBlockedCountLast24h().stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000L),
-        0
-    )
+    @OptIn(FlowPreview::class)
+    val blockedCount24h: StateFlow<Int> = repository.observeBlockedCountLast24h()
+        .conflate()
+        .debounce(250L)
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            0
+        )
 
-    val blockedCountWeek: StateFlow<Int> = repository.observeBlockedCountLastWeek().stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000L),
-        0
-    )
+    @OptIn(FlowPreview::class)
+    val blockedCountWeek: StateFlow<Int> = repository.observeBlockedCountLastWeek()
+        .conflate()
+        .debounce(300L)
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            0
+        )
 
     private val _sessionBlockedCount = MutableStateFlow(0)
     val sessionBlockedCount: StateFlow<Int> = _sessionBlockedCount.asStateFlow()
@@ -283,8 +313,7 @@ class BrowserViewModel @JvmOverloads constructor(
         trackerBlocker = repository.trackerBlocker,
         gamblingProtection = repository.gamblingProtection,
         onBlockedRequest = { log ->
-            _sessionBlockedCount.value += 1
-            viewModelScope.launch { repository.logBlockedRequest(log) }
+            enqueueBlockedLog(log)
         },
         onGamblingDecision = { targetUrl, decision ->
             handleGamblingDecision(targetUrl, decision)
@@ -360,9 +389,13 @@ class BrowserViewModel @JvmOverloads constructor(
             val modePref = PerformanceModePref.entries.firstOrNull {
                 it.name == savedSettings.performanceMode
             } ?: PerformanceModePref.AUTO
-            applyPerformanceProfile(
-                DevicePerformanceEngine.detectProfile(getApplication(), modePref)
-            )
+            if (!savedSettings.hasCalibratedDevice) {
+                runDeviceCalibration(showDialog = true, modePrefOverride = modePref)
+            } else {
+                applyPerformanceProfile(
+                    DevicePerformanceEngine.detectProfile(getApplication(), modePref)
+                )
+            }
             val savedTabs = repository.loadTabs()
             if (savedTabs.isNotEmpty()) {
                 val webTabs = savedTabs.filter { !it.isNewTab }
@@ -1258,6 +1291,68 @@ class BrowserViewModel @JvmOverloads constructor(
         }
     }
 
+    fun runDeviceCalibration(
+        showDialog: Boolean = true,
+        modePrefOverride: PerformanceModePref? = null
+    ) {
+        viewModelScope.launch {
+            if (showDialog) {
+                _calibrationVisible.value = true
+                _calibrationInProgress.value = true
+                _calibrationStatus.value = "Mendeteksi chipset, RAM, dan refresh rate..."
+            }
+            val prefName = settings.value.performanceMode
+            val modePref = modePrefOverride ?: PerformanceModePref.entries.firstOrNull { it.name == prefName }
+                ?: PerformanceModePref.AUTO
+            val detected = DevicePerformanceEngine.detectProfile(getApplication(), modePref)
+            if (showDialog) {
+                // Jeda singkat agar transisi pemeriksaan hardware terbaca halus & tidak berkedip
+                delay(420L)
+                _calibrationStatus.value = "Menyesuaikan WebView, animasi, & batas tab..."
+                applyPerformanceProfile(detected)
+                delay(480L)
+                _calibrationStatus.value = "Siap — profil ${detected.effectiveTier.label} aktif."
+                _calibrationInProgress.value = false
+            } else {
+                applyPerformanceProfile(detected)
+            }
+            repository.setHasCalibratedDevice(true)
+        }
+    }
+
+    fun dismissCalibrationDialog() {
+        _calibrationVisible.value = false
+        _calibrationInProgress.value = false
+    }
+
+    private fun enqueueBlockedLog(log: BlockedLogItem) {
+        pendingBlockedLogs.add(log)
+        val queued = pendingBlockedCount.incrementAndGet()
+        if (queued >= 12) {
+            flushBlockedLogsNow()
+            return
+        }
+        if (blockedFlushJob?.isActive == true) return
+        blockedFlushJob = viewModelScope.launch {
+            delay(700L)
+            flushBlockedLogsNow()
+        }
+    }
+
+    private fun flushBlockedLogsNow() {
+        val batch = mutableListOf<BlockedLogItem>()
+        while (true) {
+            val item = pendingBlockedLogs.poll() ?: break
+            batch.add(item)
+        }
+        pendingBlockedCount.set(0)
+        if (batch.isEmpty()) return
+        _sessionBlockedCount.value += batch.size
+        viewModelScope.launch {
+            repository.logBlockedRequestsBatch(batch)
+        }
+    }
+
     private fun applyPerformanceProfile(profile: DevicePerformanceProfile) {
         _performanceProfile.value = profile
         maxLiveWebViews = profile.maxLiveWebViews
@@ -1578,6 +1673,7 @@ class BrowserViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         super.onCleared()
+        blockedFlushJob?.cancel()
         activeSyncJob?.cancel()
         adsJob?.cancel()
         partnerJob?.cancel()

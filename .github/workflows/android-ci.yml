@@ -76,26 +76,42 @@ jobs:
           gradle-version: "9.3.1"
           cache-disabled: false
 
-      - name: Restore google-services.json (optional secret)
+      - name: Restore google-services.json (secret / repo / asset fallback)
         shell: bash
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          GS_STATUS="NONAKTIF"
+          GS_SOURCE="tidak ditemukan"
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
               printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             else
               printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r ' | base64 -d > app/google-services.json
             fi
-            echo "Restored app/google-services.json from secret."
-            echo "- **Firebase / Login Google:** AKTIF (dari secret \`GOOGLE_SERVICES_JSON\`)" >> "$GITHUB_STEP_SUMMARY"
+            GS_SOURCE="secret GOOGLE_SERVICES_JSON"
           elif [ -f app/google-services.json ]; then
-            echo "Using repository app/google-services.json."
-            echo "- **Firebase / Login Google:** AKTIF (dari file \`app/google-services.json\`)" >> "$GITHUB_STEP_SUMMARY"
+            GS_SOURCE="file app/google-services.json"
           else
-            echo "::warning::app/google-services.json tidak ada; login Google akan nonaktif pada APK ini."
-            echo "- **Firebase / Login Google:** NONAKTIF (tambahkan \`GOOGLE_SERVICES_JSON\` di repo Secrets atau commit \`app/google-services.json\`)" >> "$GITHUB_STEP_SUMMARY"
+            FALLBACK_GS="$(find public/assets/aistudio -maxdepth 1 -name 'google-services*.json' 2>/dev/null | head -n 1 || true)"
+            if [ -n "$FALLBACK_GS" ] && grep -q '"project_info"' "$FALLBACK_GS"; then
+              cp "$FALLBACK_GS" app/google-services.json
+              GS_SOURCE="fallback $FALLBACK_GS"
+            fi
           fi
+
+          if [ -f app/google-services.json ] && grep -q '"client_type": 3' app/google-services.json; then
+            GS_STATUS="AKTIF"
+            echo "google-services.json OK ($GS_SOURCE)"
+            echo "- **Firebase / Login Google:** AKTIF (dari \`$GS_SOURCE\`)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::app/google-services.json tidak ada atau tidak memuat Web OAuth client (client_type: 3); login Google nonaktif pada APK ini."
+            echo "- **Firebase / Login Google:** NONAKTIF (unggah \`app/google-services.json\` ke repo atau tambahkan secret \`GOOGLE_SERVICES_JSON\` di GitHub Actions)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "GS_STATUS=\"$GS_STATUS\""
+            echo "GS_SOURCE=\"$GS_SOURCE\""
+          } >> /tmp/ci_status.env
 
       - name: Prepare debug keystore
         shell: bash
@@ -103,6 +119,7 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           EXPECTED_SHA1="76:4B:04:19:42:FA:A5:A7:4C:4B:D6:54:08:19:32:55:F8:71:EF:4E"
+          KEY_MATCH="false"
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore
             KEY_SOURCE="secret DEBUG_KEYSTORE_BASE64"
@@ -110,22 +127,30 @@ jobs:
             tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
             KEY_SOURCE="file debug.keystore.base64"
           else
-            echo "::warning::debug.keystore.base64 tidak ditemukan! Membuat keystore baru (akan membuat update langsung & login Google gagal karena beda signature)."
+            echo "::warning::debug.keystore.base64 tidak ditemukan! Membuat keystore sementara (update langsung dari APK lama akan ditolak Android karena beda signature)."
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            KEY_SOURCE="keystore baru (DARURAT - update langsung tidak cocok!)"
+            KEY_SOURCE="keystore sementara (signature tidak cocok dengan APK lama)"
           fi
           ACTUAL_SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA1:' | awk '{print $2}' || true)"
-          echo "Keystore source: $KEY_SOURCE"
-          echo "Keystore SHA-1: $ACTUAL_SHA1"
-          echo "- **Keystore:** $KEY_SOURCE" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **SHA-1 APK:** \`${ACTUAL_SHA1:-unknown}\`" >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$ACTUAL_SHA1" ] && [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
-            echo "::warning::SHA-1 keystore berbeda dari yang terdaftar di google-services.json ($EXPECTED_SHA1)!"
-            echo "- **Peringatan SHA-1:** berbeda dari \`$EXPECTED_SHA1\` (tambahkan SHA-1 baru ke Firebase Console jika ingin Login Google berjalan)." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ACTUAL_SHA1" = "$EXPECTED_SHA1" ]; then
+            KEY_MATCH="true"
           fi
+          echo "Keystore source: $KEY_SOURCE"
+          echo "Keystore SHA-1: $ACTUAL_SHA1 (match expected: $KEY_MATCH)"
+          echo "- **Keystore:** $KEY_SOURCE" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **SHA-1 Keystore:** \`${ACTUAL_SHA1:-unknown}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$KEY_MATCH" != "true" ]; then
+            echo "::warning::SHA-1 keystore berbeda dari yang terdaftar di google-services.json ($EXPECTED_SHA1)!"
+            echo "- **Peringatan Signature:** SHA-1 berbeda dari \`$EXPECTED_SHA1\`. Update langsung & Login Google membutuhkan \`DEBUG_KEYSTORE_BASE64\` yang sama." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "KEY_SOURCE=\"$KEY_SOURCE\""
+            echo "KEY_MATCH=\"$KEY_MATCH\""
+            echo "EXPECTED_SHA1=\"$EXPECTED_SHA1\""
+          } >> /tmp/ci_status.env
           ls -la debug.keystore
 
       - name: Build Debug APK
@@ -164,6 +189,41 @@ jobs:
             exit "$BUILD_EXIT"
           fi
 
+      - name: Verify built APK certificate
+        shell: bash
+        run: |
+          SRC_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$SRC_APK" ]; then
+            echo "::error::APK file not found in app/build/outputs/apk/debug/"
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          APK_SHA1=""
+          APK_SHA256=""
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            CERT_OUT="$("$APKSIGNER" verify --print-certs "$SRC_APK" 2>/dev/null || true)"
+            APK_SHA1="$(printf '%s\n' "$CERT_OUT" | grep -m1 'SHA-1 digest:' | awk '{print $NF}' | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g;s/:$//' || true)"
+            APK_SHA256="$(printf '%s\n' "$CERT_OUT" | grep -m1 'SHA-256 digest:' | awk '{print $NF}' | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g;s/:$//' || true)"
+          fi
+          if [ -z "$APK_SHA1" ]; then
+            CERT_OUT="$(keytool -printcert -jarfile "$SRC_APK" 2>/dev/null || true)"
+            APK_SHA1="$(printf '%s\n' "$CERT_OUT" | grep -m1 'SHA1:' | awk '{print $2}' || true)"
+            APK_SHA256="$(printf '%s\n' "$CERT_OUT" | grep -m1 'SHA256:' | awk '{print $2}' || true)"
+          fi
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | grep -oE '[0-9]+' || echo '0')"
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo 'unknown')"
+          {
+            echo "APK_SHA1=\"${APK_SHA1:-unknown}\""
+            echo "APK_SHA256=\"${APK_SHA256:-unknown}\""
+            echo "VERSION_CODE=\"$VERSION_CODE\""
+            echo "VERSION_NAME=\"$VERSION_NAME\""
+          } >> /tmp/ci_status.env
+          {
+            echo "### Sertifikat APK Aktual (\`v${VERSION_NAME}\` / code \`${VERSION_CODE}\`)"
+            echo "- **APK SHA-1:** \`${APK_SHA1:-unknown}\`"
+            echo "- **APK SHA-256:** \`${APK_SHA256:-unknown}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -177,14 +237,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          source /tmp/ci_status.env 2>/dev/null || true
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             VERSION_NAME="${TAG_NAME#v}"
           else
-            VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)"
-            if [ -z "$VERSION_NAME" ]; then
-              VERSION_NAME="1.0.1"
-            fi
+            VERSION_NAME="${VERSION_NAME:-$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo '1.0.5')}"
             TAG_NAME="v${VERSION_NAME}"
           fi
 
@@ -197,16 +255,31 @@ jobs:
           RELEASE_APK="dist/Nivora-${TAG_NAME}.apk"
           cp "$SRC_APK" "$RELEASE_APK"
 
+          NOTES_FILE="/tmp/release_notes.md"
+          {
+            echo "Build otomatis **Nivora Browser ${TAG_NAME}** (versionCode \`${VERSION_CODE:-0}\`, commit \`${GITHUB_SHA::7}\`)."
+            echo ""
+            echo "- **Firebase / Login Google:** ${GS_STATUS:-UNKNOWN} (${GS_SOURCE:-tidak diketahui})"
+            echo "- **Keystore:** ${KEY_SOURCE:-tidak diketahui} (cocok target: ${KEY_MATCH:-false})"
+            echo "- **APK SHA-1:** \`${APK_SHA1:-unknown}\`"
+            echo "- **APK SHA-256:** \`${APK_SHA256:-unknown}\`"
+            if [ "${KEY_MATCH:-false}" != "true" ]; then
+              echo ""
+              echo "> **Catatan Update:** Signature APK ini berbeda dari \`${EXPECTED_SHA1:-unknown}\`. Untuk update langsung tanpa hapus APK lama, tambahkan secret \`DEBUG_KEYSTORE_BASE64\` di GitHub Actions."
+            fi
+          } > "$NOTES_FILE"
+
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Updating existing release $TAG_NAME..."
             gh release upload "$TAG_NAME" "$RELEASE_APK" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --title "Nivora ${TAG_NAME}" --notes-file "$NOTES_FILE"
           else
             echo "Creating new release $TAG_NAME..."
             gh release create "$TAG_NAME" "$RELEASE_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Nivora ${TAG_NAME}" \
-              --notes "Build otomatis Nivora Browser ${TAG_NAME} dari GitHub Actions (commit ${GITHUB_SHA::7})."
+              --notes-file "$NOTES_FILE"
           fi
 
           echo "### GitHub Release Dipublikasikan" >> "$GITHUB_STEP_SUMMARY"

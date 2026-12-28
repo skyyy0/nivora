@@ -324,6 +324,22 @@ class NivoraRepository(
         )
     }
 
+    suspend fun logBlockedRequestsBatch(items: List<BlockedLogItem>) {
+        if (items.isEmpty()) return
+        dao.insertBlockedLogs(
+            items.map { item ->
+                BlockedLogEntity(
+                    id = item.id,
+                    pageDomain = item.pageDomain,
+                    blockedHost = item.blockedHost,
+                    category = item.category.name,
+                    reason = item.reason,
+                    timestamp = item.timestamp
+                )
+            }
+        )
+    }
+
     suspend fun toggleBlockRule(rule: BlockRule) {
         val updated = rule.copy(enabled = !rule.enabled, updatedAt = System.currentTimeMillis())
         dao.upsertBlockRule(updated.toEntity())
@@ -453,6 +469,10 @@ class NivoraRepository(
 
     suspend fun setPerformanceMode(modeName: String) {
         preferences.setPerformanceMode(modeName)
+    }
+
+    suspend fun setHasCalibratedDevice(calibrated: Boolean) {
+        preferences.setHasCalibratedDevice(calibrated)
     }
 
     suspend fun setLastUpdateCheckAt(epochMillis: Long) {

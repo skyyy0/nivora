@@ -25,6 +25,7 @@ class PreferencesStore(private val context: Context) {
         val SITE_ENGINE_OVERRIDES = stringPreferencesKey("site_engine_overrides")
         val GAMBLING_PROTECTION_ENABLED = booleanPreferencesKey("gambling_protection_enabled")
         val PERFORMANCE_MODE = stringPreferencesKey("performance_mode")
+        val HAS_CALIBRATED_DEVICE = booleanPreferencesKey("has_calibrated_device")
         val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
         val LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
     }
@@ -42,6 +43,7 @@ class PreferencesStore(private val context: Context) {
             perSiteEngineOverrides = overrides,
             gamblingProtectionEnabled = prefs[Keys.GAMBLING_PROTECTION_ENABLED] ?: true,
             performanceMode = prefs[Keys.PERFORMANCE_MODE] ?: "AUTO",
+            hasCalibratedDevice = prefs[Keys.HAS_CALIBRATED_DEVICE] ?: false,
             lastSyncAt = prefs[Keys.LAST_SYNC_AT],
             lastUpdateCheckAt = prefs[Keys.LAST_UPDATE_CHECK_AT]
         )
@@ -80,6 +82,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setPerformanceMode(modeName: String) {
         context.nivoraPrefs.edit { it[Keys.PERFORMANCE_MODE] = modeName }
+    }
+
+    suspend fun setHasCalibratedDevice(calibrated: Boolean) {
+        context.nivoraPrefs.edit { it[Keys.HAS_CALIBRATED_DEVICE] = calibrated }
     }
 
     suspend fun setLastSyncAt(epochMillis: Long) {

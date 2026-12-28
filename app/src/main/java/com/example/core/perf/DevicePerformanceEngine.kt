@@ -34,13 +34,25 @@ enum class PerformanceModePref(val label: String) {
     HIGH("Tinggi")
 }
 
+/** Merek chipset utama untuk menampilkan logo & penyesuaian label hardware. */
+enum class ChipsetBrand(val displayName: String) {
+    SNAPDRAGON("Snapdragon"),
+    MEDIATEK("MediaTek"),
+    EXYNOS("Exynos"),
+    TENSOR("Tensor"),
+    UNISOC("Unisoc"),
+    GENERIC("Android SoC")
+}
+
 /** Ringkasan spesifikasi nyata perangkat yang dideteksi tanpa izin tambahan. */
 data class DeviceHardwareSpecs(
     val chipsetLabel: String = "Mendeteksi...",
+    val brand: ChipsetBrand = ChipsetBrand.GENERIC,
     val totalRamGb: Double = 0.0,
     val isLowRamDevice: Boolean = false,
     val cpuCores: Int = 4,
     val refreshRateHz: Int = 60,
+    val maxRefreshRateHz: Int = 60,
     val glEsVersion: String = "3.0",
     val primaryAbi: String = "arm64-v8a",
     val powerSaveActive: Boolean = false,
@@ -89,13 +101,16 @@ object DevicePerformanceEngine {
             powerSaveActive = false,
             thermalThrottled = false
         )
+        val chipsetLabel = resolveChipsetName()
         return buildProfile(
             specs = DeviceHardwareSpecs(
-                chipsetLabel = resolveChipsetName(),
+                chipsetLabel = chipsetLabel,
+                brand = detectChipsetBrand(chipsetLabel, Build.HARDWARE.orEmpty()),
                 totalRamGb = totalRamGb,
                 isLowRamDevice = isLowRam,
                 cpuCores = cores,
                 refreshRateHz = 60,
+                maxRefreshRateHz = 60,
                 glEsVersion = am?.deviceConfigurationInfo?.glEsVersion ?: "3.0",
                 primaryAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" },
                 detectedTier = detected
@@ -123,10 +138,17 @@ object DevicePerformanceEngine {
         val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
 
         val displayManager = appCtx.getSystemService(DisplayManager::class.java)
+        val display = runCatching { displayManager?.getDisplay(Display.DEFAULT_DISPLAY) }.getOrNull()
         val refreshRateHz = runCatching {
-            val rate = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
-            rate.roundToInt().coerceIn(30, 240)
+            (display?.refreshRate ?: 60f).roundToInt().coerceIn(30, 240)
         }.getOrDefault(60)
+        val maxRefreshRateHz = runCatching {
+            val activeMode = display?.mode
+            val candidates = display?.supportedModes.orEmpty()
+                .filter { activeMode == null || (it.physicalWidth == activeMode.physicalWidth && it.physicalHeight == activeMode.physicalHeight) }
+            val peak = candidates.maxOfOrNull { it.refreshRate } ?: refreshRateHz.toFloat()
+            peak.roundToInt().coerceIn(refreshRateHz, 240)
+        }.getOrDefault(refreshRateHz)
 
         val powerManager = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val powerSaveActive = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
@@ -145,22 +167,25 @@ object DevicePerformanceEngine {
 
         val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
         val chipsetLabel = resolveChipsetName()
+        val brand = detectChipsetBrand(chipsetLabel, Build.HARDWARE.orEmpty())
 
         val detectedTier = classifyTier(
             totalRamGb = totalRamGb,
             isLowRam = isLowRam,
             cpuCores = cpuCores,
-            refreshRateHz = refreshRateHz,
+            refreshRateHz = maxRefreshRateHz,
             powerSaveActive = powerSaveActive,
             thermalThrottled = thermalThrottled
         )
 
         val specs = DeviceHardwareSpecs(
             chipsetLabel = chipsetLabel,
+            brand = brand,
             totalRamGb = totalRamGb,
             isLowRamDevice = isLowRam,
             cpuCores = cpuCores,
             refreshRateHz = refreshRateHz,
+            maxRefreshRateHz = maxRefreshRateHz,
             glEsVersion = glEsVersion,
             primaryAbi = primaryAbi,
             powerSaveActive = powerSaveActive,
@@ -192,7 +217,7 @@ object DevicePerformanceEngine {
             baseTier
         }
 
-        val isHighRefresh = specs.refreshRateHz >= 90
+        val isHighRefresh = specs.maxRefreshRateHz >= 90 || specs.refreshRateHz >= 90
         return when (effectiveTier) {
             PerformanceTier.LOW -> DevicePerformanceProfile(
                 specs = specs,
@@ -233,6 +258,40 @@ object DevicePerformanceEngine {
                 transitionDurationMs = if (isHighRefresh) 210 else 235,
                 scrollDeltaThresholdPx = 5
             )
+        }
+    }
+
+    fun detectChipsetBrand(chipsetLabel: String, hardware: String = ""): ChipsetBrand {
+        val combined = "$chipsetLabel $hardware ${Build.BOARD.orEmpty()}".lowercase()
+        return when {
+            combined.contains("qualcomm") ||
+                combined.contains("snapdragon") ||
+                combined.contains("qcom") ||
+                combined.contains("adreno") ||
+                combined.contains("kryo") ||
+                Regex("\\bsm\\d{4}").containsMatchIn(combined) -> ChipsetBrand.SNAPDRAGON
+
+            combined.contains("mediatek") ||
+                combined.contains("dimensity") ||
+                combined.contains("helio") ||
+                Regex("\\bmt\\d{4}").containsMatchIn(combined) -> ChipsetBrand.MEDIATEK
+
+            combined.contains("exynos") ||
+                combined.contains("s5e") ||
+                (combined.contains("samsung") && !combined.contains("sm")) -> ChipsetBrand.EXYNOS
+
+            combined.contains("tensor") ||
+                combined.contains("zuma") ||
+                combined.contains("gs101") ||
+                combined.contains("gs201") ||
+                combined.contains("google") -> ChipsetBrand.TENSOR
+
+            combined.contains("unisoc") ||
+                combined.contains("spreadtrum") ||
+                combined.contains("ums") ||
+                Regex("\\bt\\d{3,4}\\b").containsMatchIn(combined) -> ChipsetBrand.UNISOC
+
+            else -> ChipsetBrand.GENERIC
         }
     }
 

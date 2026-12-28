@@ -104,6 +104,7 @@ fun SettingsScreen(
     onSetFontScale: (Int) -> Unit,
     onSetDesktopMode: (Boolean) -> Unit,
     onSetPerformanceMode: (PerformanceModePref) -> Unit,
+    onRunCalibration: () -> Unit,
     onToggleGamblingProtection: (Boolean) -> Unit,
     onRemoveGamblingWhitelist: (String) -> Unit,
     onClearGamblingLogs: () -> Unit,
@@ -304,8 +305,11 @@ fun SettingsScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(NivoraSpacing.Sm))
+                            val dateFormatter = remember {
+                                SimpleDateFormat("dd MMM HH:mm", Locale.forLanguageTag("id-ID"))
+                            }
                             val lastSyncLabel = settings.lastSyncAt?.let {
-                                SimpleDateFormat("dd MMM HH:mm", Locale.forLanguageTag("id-ID")).format(Date(it))
+                                dateFormatter.format(Date(it))
                             } ?: "Belum pernah disinkronkan"
                             Text(
                                 text = "Sinkron terakhir: $lastSyncLabel",
@@ -527,12 +531,32 @@ fun SettingsScreen(
                     val ramText = remember(perfProfile.specs.totalRamGb) {
                         String.format(Locale.US, "%.1f GB", perfProfile.specs.totalRamGb)
                     }
+                    val hzText = remember(perfProfile.specs.refreshRateHz, perfProfile.specs.maxRefreshRateHz) {
+                        if (perfProfile.specs.maxRefreshRateHz > perfProfile.specs.refreshRateHz) {
+                            "${perfProfile.specs.refreshRateHz} Hz (maks ${perfProfile.specs.maxRefreshRateHz} Hz)"
+                        } else {
+                            "${perfProfile.specs.maxRefreshRateHz} Hz"
+                        }
+                    }
                     SectionCard(title = "Engine Performa Adaptif") {
-                        Text(
-                            text = "Profil aktif: ${perfProfile.effectiveTier.label} (${perfProfile.modePref.label})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NivoraSpacing.Md)
+                        ) {
+                            ChipsetLogoBadge(brand = perfProfile.specs.brand, size = 36.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Profil aktif: ${perfProfile.effectiveTier.label} (${perfProfile.modePref.label})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = perfProfile.specs.chipsetLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
                         Text(
                             text = perfProfile.effectiveTier.description,
@@ -550,13 +574,16 @@ fun SettingsScreen(
                                     .padding(NivoraSpacing.Md),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Text("Chipset: ${perfProfile.specs.chipsetLabel}", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    "Merek: ${perfProfile.specs.brand.displayName} • ${perfProfile.specs.chipsetLabel}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                                 Text(
                                     "RAM: $ramText • CPU: ${perfProfile.specs.cpuCores} core • ${perfProfile.specs.primaryAbi}",
                                     style = MaterialTheme.typography.labelSmall
                                 )
                                 Text(
-                                    "Layar: ${perfProfile.specs.refreshRateHz} Hz • OpenGL ES ${perfProfile.specs.glEsVersion}",
+                                    "Layar: $hzText • OpenGL ES ${perfProfile.specs.glEsVersion}",
                                     style = MaterialTheme.typography.labelSmall
                                 )
                                 Text(
@@ -591,6 +618,15 @@ fun SettingsScreen(
                                     modifier = Modifier.testTag("perf_mode_${mode.name.lowercase()}")
                                 )
                             }
+                        }
+                        Spacer(modifier = Modifier.height(NivoraSpacing.Sm))
+                        OutlinedButton(
+                            onClick = onRunCalibration,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("rerun_calibration_button")
+                        ) {
+                            Text("Deteksi ulang hardware")
                         }
                     }
                 }

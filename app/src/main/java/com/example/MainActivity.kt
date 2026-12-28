@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -96,7 +99,9 @@ import com.example.feature.privacy.CookiePasteSheet
 import com.example.feature.privacy.SiteDataSheet
 import com.example.feature.search.OmniboxOverlay
 import com.example.feature.search.SearchEnginesSheet
+import com.example.feature.settings.DeviceCalibrationDialog
 import com.example.feature.settings.SettingsScreen
+import com.example.core.perf.PerformanceTier
 import com.google.firebase.auth.FirebaseAuth
 
 class MainActivity : ComponentActivity() {
@@ -131,6 +136,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(perfProfile.effectiveTier, perfProfile.specs.powerSaveActive, perfProfile.specs.thermalThrottled) {
+                val allowHighRefresh = perfProfile.effectiveTier != PerformanceTier.LOW &&
+                    !perfProfile.specs.powerSaveActive &&
+                    !perfProfile.specs.thermalThrottled
+                applyHighRefreshRatePreference(allowHighRefresh)
+            }
+
             NivoraTheme(
                 darkTheme = useDark,
                 enableGlassBlur = perfProfile.enableGlassBlur,
@@ -138,7 +150,7 @@ class MainActivity : ComponentActivity() {
                 useScaleTransitions = perfProfile.useScaleTransitions,
                 compactCardDraw = perfProfile.compactCardDraw,
                 transitionDurationMs = perfProfile.transitionDurationMs,
-                refreshRateHz = perfProfile.specs.refreshRateHz
+                refreshRateHz = perfProfile.specs.maxRefreshRateHz
             ) {
                 NivoraAppRoot(vm = vm)
             }
@@ -169,6 +181,33 @@ class MainActivity : ComponentActivity() {
         pendingDeepLink = extractDeepLink(intent)
     }
 
+    private fun applyHighRefreshRatePreference(allowHighRefresh: Boolean) {
+        runCatching {
+            val dm = getSystemService(DisplayManager::class.java)
+            val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+            val lp = window.attributes
+            if (!allowHighRefresh) {
+                if (lp.preferredDisplayModeId != 0 || lp.preferredRefreshRate != 0f) {
+                    lp.preferredDisplayModeId = 0
+                    lp.preferredRefreshRate = 0f
+                    window.attributes = lp
+                }
+                return
+            }
+            val activeMode = display.mode
+            val bestMode = display.supportedModes
+                .filter { activeMode == null || (it.physicalWidth == activeMode.physicalWidth && it.physicalHeight == activeMode.physicalHeight) }
+                .maxByOrNull { it.refreshRate }
+            if (bestMode != null && bestMode.refreshRate > 60f) {
+                if (lp.preferredDisplayModeId != bestMode.modeId || lp.preferredRefreshRate != bestMode.refreshRate) {
+                    lp.preferredDisplayModeId = bestMode.modeId
+                    lp.preferredRefreshRate = bestMode.refreshRate
+                    window.attributes = lp
+                }
+            }
+        }
+    }
+
     private fun extractDeepLink(intent: Intent?): String? {
         val data = intent?.dataString ?: return null
         return if (data.startsWith("http://") || data.startsWith("https://")) data else null
@@ -184,46 +223,18 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
     val activeTabId by vm.activeTabId.collectAsStateWithLifecycle()
     val closedTabs by vm.closedTabs.collectAsStateWithLifecycle()
     val destination by vm.destination.collectAsStateWithLifecycle()
-    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
-    val folders by vm.folders.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
-    val downloads by vm.downloads.collectAsStateWithLifecycle()
-    val blockRules by vm.blockRules.collectAsStateWithLifecycle()
-    val blockedLog by vm.blockedLog.collectAsStateWithLifecycle()
-    val blockedCount24h by vm.blockedCount24h.collectAsStateWithLifecycle()
-    val blockedCountWeek by vm.blockedCountWeek.collectAsStateWithLifecycle()
-    val sessionBlockedCount by vm.sessionBlockedCount.collectAsStateWithLifecycle()
-    val whitelist by vm.whitelistDomains.collectAsStateWithLifecycle()
     val searchEngines by vm.searchEngines.collectAsStateWithLifecycle()
     val omniboxVisible by vm.omniboxVisible.collectAsStateWithLifecycle()
-    val omniboxQuery by vm.omniboxQuery.collectAsStateWithLifecycle()
-    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
-    val addressBarVisible by vm.addressBarVisible.collectAsStateWithLifecycle()
-    val findInPageVisible by vm.findInPageVisible.collectAsStateWithLifecycle()
     val siteDataOpen by vm.siteDataSheetOpen.collectAsStateWithLifecycle()
-    val siteData by vm.siteData.collectAsStateWithLifecycle()
-    val siteDataLoading by vm.siteDataLoading.collectAsStateWithLifecycle()
     val cookiePasteOpen by vm.cookiePasteSheetOpen.collectAsStateWithLifecycle()
-    val undoSnapshot by vm.undoSnapshotAvailable.collectAsStateWithLifecycle()
-    val aiSummaryState by vm.aiSummaryState.collectAsStateWithLifecycle()
     val pageMenuOpen by vm.pageMenuOpen.collectAsStateWithLifecycle()
     val searchEnginesOpen by vm.searchEnginesSheetOpen.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
-    val syncInProgress by vm.syncInProgress.collectAsStateWithLifecycle()
-    val syncError by vm.syncError.collectAsStateWithLifecycle()
-    val updateInfo by vm.updateInfo.collectAsStateWithLifecycle()
-    val updateChecking by vm.updateChecking.collectAsStateWithLifecycle()
-    val lastImportSummary by vm.lastImportSummary.collectAsStateWithLifecycle()
-    val gamblingLog by vm.gamblingLog.collectAsStateWithLifecycle()
-    val gamblingWhitelist by vm.gamblingWhitelist.collectAsStateWithLifecycle()
-    val gamblingAlert by vm.gamblingAlert.collectAsStateWithLifecycle()
     val userRole by vm.userRole.collectAsStateWithLifecycle()
-    val activeAds by vm.activeAds.collectAsStateWithLifecycle()
-    val managedAds by vm.managedAds.collectAsStateWithLifecycle()
-    val partnerItems by vm.partnerItems.collectAsStateWithLifecycle()
-    val partnerLoading by vm.partnerLoading.collectAsStateWithLifecycle()
-    val partnerError by vm.partnerError.collectAsStateWithLifecycle()
     val perfProfile by vm.performanceProfile.collectAsStateWithLifecycle()
+    val calibrationVisible by vm.calibrationVisible.collectAsStateWithLifecycle()
+    val calibrationInProgress by vm.calibrationInProgress.collectAsStateWithLifecycle()
+    val calibrationStatus by vm.calibrationStatus.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var currentUser by remember { mutableStateOf(FirebaseAvailability.currentUserOrNull()) }
@@ -278,13 +289,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
     }
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
-    val activeDomain = UrlUtils.extractDomain(activeTab.url)
-    val blockedForDomain = remember(blockedLog, activeDomain) {
-        blockedLog.filter { it.pageDomain.equals(activeDomain, ignoreCase = true) }
-    }
-    val gamblingForDomain = remember(gamblingLog, activeDomain) {
-        gamblingLog.filter { it.domain.equals(activeDomain, ignoreCase = true) }
-    }
+    val activeDomain = remember(activeTab.url) { UrlUtils.extractDomain(activeTab.url) }
 
     LaunchedEffect(destination, activeTab.isNewTab) {
         if (destination == AppDestination.BROWSER && !activeTab.isNewTab) {
@@ -308,6 +313,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
         val emphasizedAccel = remember { CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f) }
         AnimatedContent(
             targetState = destination,
+            modifier = Modifier.graphicsLayer {},
             transitionSpec = {
                 val enteringTabSwitcher = targetState == AppDestination.TAB_SWITCHER
                 val leavingTabSwitcher = initialState == AppDestination.TAB_SWITCHER
@@ -368,6 +374,9 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             when (currentDestination) {
             AppDestination.BROWSER -> {
                 if (activeTab.isNewTab) {
+                    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+                    val blockedCountWeek by vm.blockedCountWeek.collectAsStateWithLifecycle()
+                    val activeAds by vm.activeAds.collectAsStateWithLifecycle()
                     NewTabScreen(
                         tabCount = tabs.size,
                         blockedCountWeek = blockedCountWeek,
@@ -394,10 +403,18 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                         onOpenUrl = vm::loadUrlInActiveTab
                     )
                 } else {
+                    val blockedLog by vm.blockedLog.collectAsStateWithLifecycle()
+                    val blockedCountForDomain = remember(blockedLog, activeDomain) {
+                        blockedLog.count { it.pageDomain.equals(activeDomain, ignoreCase = true) }
+                    }
+                    val addressBarVisible by vm.addressBarVisible.collectAsStateWithLifecycle()
+                    val findInPageVisible by vm.findInPageVisible.collectAsStateWithLifecycle()
+                    val aiSummaryState by vm.aiSummaryState.collectAsStateWithLifecycle()
+                    val gamblingAlert by vm.gamblingAlert.collectAsStateWithLifecycle()
                     BrowserWebViewScreen(
                         tab = activeTab,
                         tabCount = tabs.size,
-                        blockedCountForDomain = blockedForDomain.size,
+                        blockedCountForDomain = blockedCountForDomain,
                         addressBarVisible = addressBarVisible,
                         findInPageVisible = findInPageVisible,
                         aiSummaryState = aiSummaryState,
@@ -430,6 +447,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
 
             AppDestination.TAB_SWITCHER -> {
+                val closedTabs by vm.closedTabs.collectAsStateWithLifecycle()
                 TabSwitcherScreen(
                     tabs = tabs,
                     activeTabId = activeTabId,
@@ -445,6 +463,9 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
 
             AppDestination.BOOKMARKS -> {
+                val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+                val folders by vm.folders.collectAsStateWithLifecycle()
+                val lastImportSummary by vm.lastImportSummary.collectAsStateWithLifecycle()
                 BookmarksScreen(
                     bookmarks = bookmarks,
                     folders = folders,
@@ -459,6 +480,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
 
             AppDestination.HISTORY -> {
+                val history by vm.history.collectAsStateWithLifecycle()
                 HistoryScreen(
                     history = history,
                     onOpenUrl = { url -> vm.loadUrlInActiveTab(url) },
@@ -469,6 +491,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
 
             AppDestination.DOWNLOADS -> {
+                val downloads by vm.downloads.collectAsStateWithLifecycle()
                 DownloadsScreen(
                     downloads = downloads,
                     onDeleteDownload = vm::deleteDownload,
@@ -478,6 +501,11 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
 
             AppDestination.BLOCKER -> {
+                val blockedCount24h by vm.blockedCount24h.collectAsStateWithLifecycle()
+                val sessionBlockedCount by vm.sessionBlockedCount.collectAsStateWithLifecycle()
+                val blockRules by vm.blockRules.collectAsStateWithLifecycle()
+                val blockedLog by vm.blockedLog.collectAsStateWithLifecycle()
+                val whitelist by vm.whitelistDomains.collectAsStateWithLifecycle()
                 BlockerScreen(
                     blockedCount24h = blockedCount24h,
                     sessionBlockedCount = sessionBlockedCount,
@@ -492,6 +520,10 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
 
             AppDestination.PARTNER_HUB -> {
+                val partnerItems by vm.partnerItems.collectAsStateWithLifecycle()
+                val managedAds by vm.managedAds.collectAsStateWithLifecycle()
+                val partnerLoading by vm.partnerLoading.collectAsStateWithLifecycle()
+                val partnerError by vm.partnerError.collectAsStateWithLifecycle()
                 PartnerHubScreen(
                     role = userRole,
                     currentEmail = currentUser?.email,
@@ -510,6 +542,12 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
 
             AppDestination.SETTINGS -> {
+                val gamblingWhitelist by vm.gamblingWhitelist.collectAsStateWithLifecycle()
+                val gamblingLog by vm.gamblingLog.collectAsStateWithLifecycle()
+                val syncInProgress by vm.syncInProgress.collectAsStateWithLifecycle()
+                val syncError by vm.syncError.collectAsStateWithLifecycle()
+                val updateInfo by vm.updateInfo.collectAsStateWithLifecycle()
+                val updateChecking by vm.updateChecking.collectAsStateWithLifecycle()
                 SettingsScreen(
                     settings = settings,
                     perfProfile = perfProfile,
@@ -525,6 +563,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     onSetFontScale = vm::setFontScale,
                     onSetDesktopMode = vm::setDesktopMode,
                     onSetPerformanceMode = vm::setPerformanceMode,
+                    onRunCalibration = { vm.runDeviceCalibration(showDialog = true) },
                     onToggleGamblingProtection = vm::toggleGamblingProtection,
                     onRemoveGamblingWhitelist = vm::removeGamblingWhitelistDomain,
                     onClearGamblingLogs = vm::clearGamblingLogs,
@@ -565,6 +604,8 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     targetOffsetY = { -it / 12 }
                 )
         ) {
+            val omniboxQuery by vm.omniboxQuery.collectAsStateWithLifecycle()
+            val suggestions by vm.suggestions.collectAsStateWithLifecycle()
             OmniboxOverlay(
                 query = omniboxQuery,
                 activeEngine = vm.activeSearchEngine(),
@@ -585,6 +626,18 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
         }
 
         if (siteDataOpen) {
+            val siteData by vm.siteData.collectAsStateWithLifecycle()
+            val siteDataLoading by vm.siteDataLoading.collectAsStateWithLifecycle()
+            val blockedLog by vm.blockedLog.collectAsStateWithLifecycle()
+            val gamblingLog by vm.gamblingLog.collectAsStateWithLifecycle()
+            val whitelist by vm.whitelistDomains.collectAsStateWithLifecycle()
+            val undoSnapshot by vm.undoSnapshotAvailable.collectAsStateWithLifecycle()
+            val blockedForDomain = remember(blockedLog, activeDomain) {
+                blockedLog.filter { it.pageDomain.equals(activeDomain, ignoreCase = true) }
+            }
+            val gamblingForDomain = remember(gamblingLog, activeDomain) {
+                gamblingLog.filter { it.domain.equals(activeDomain, ignoreCase = true) }
+            }
             SiteDataSheet(
                 domain = activeDomain,
                 snapshot = siteData,
@@ -608,6 +661,7 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
         }
 
         if (cookiePasteOpen) {
+            val siteData by vm.siteData.collectAsStateWithLifecycle()
             CookiePasteSheet(
                 domain = activeDomain,
                 existingCookies = siteData?.cookies.orEmpty(),
@@ -687,6 +741,15 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
                     }
                 }
             }
+        }
+
+        if (calibrationVisible) {
+            DeviceCalibrationDialog(
+                profile = perfProfile,
+                inProgress = calibrationInProgress,
+                statusLabel = calibrationStatus,
+                onContinue = vm::dismissCalibrationDialog
+            )
         }
 
         SnackbarHost(

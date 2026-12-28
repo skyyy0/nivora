@@ -252,6 +252,9 @@ interface NivoraDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBlockedLog(item: BlockedLogEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBlockedLogs(items: List<BlockedLogEntity>)
+
     @Query("DELETE FROM blocked_log WHERE timestamp < :olderThan")
     suspend fun pruneBlockedLog(olderThan: Long)
 

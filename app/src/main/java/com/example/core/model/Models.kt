@@ -312,6 +312,7 @@ data class AppSettings(
     val perSiteEngineOverrides: Map<String, String> = emptyMap(),
     val gamblingProtectionEnabled: Boolean = true,
     val performanceMode: String = "AUTO",
+    val hasCalibratedDevice: Boolean = false,
     val lastSyncAt: Long? = null,
     val lastUpdateCheckAt: Long? = null
 )
