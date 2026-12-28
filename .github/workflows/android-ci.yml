@@ -76,6 +76,24 @@ jobs:
           gradle-version: "9.3.1"
           cache-disabled: false
 
+      - name: Restore google-services.json (optional secret)
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
+            if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r ' | base64 -d > app/google-services.json
+            fi
+            echo "Restored app/google-services.json from secret."
+          elif [ -f app/google-services.json ]; then
+            echo "Using repository app/google-services.json."
+          else
+            echo "::notice::app/google-services.json not present; building APK without Google Services config."
+          fi
+
       - name: Prepare debug keystore
         shell: bash
         run: |
