@@ -48,14 +48,24 @@ jobs:
             set +o pipefail
             yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
             set -o pipefail
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" || true
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;37.0.0" || true
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0" \
-              || "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37" \
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+              "platform-tools" \
+              "platforms;android-36" \
+              "build-tools;36.0.0" || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+              "platforms;android-37.0" \
+              "build-tools;37.0.0" \
+              || "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37" \
               || true
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" || true
           else
             echo "::warning::sdkmanager not found; relying on pre-installed SDK and Gradle auto-download."
+          fi
+
+          # Bridge API 37 naming mismatch between android-37.0 and android-37
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          elif [ -d "$SDK_ROOT/platforms/android-37" ] && [ ! -e "$SDK_ROOT/platforms/android-37.0" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37" "$SDK_ROOT/platforms/android-37.0"
           fi
 
           ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools" || true
@@ -89,9 +99,31 @@ jobs:
             echo "::warning::gradle/wrapper/gradle-wrapper.jar tidak ada; memakai gradle 9.3.1 dari setup-gradle."
             GRADLE_CMD="gradle"
           fi
+
+          set +e
           "$GRADLE_CMD" :app:assembleDebug \
-            --stacktrace --no-daemon --no-configuration-cache --warning-mode=summary \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
+            --warning-mode=summary \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+            2>&1 | tee /tmp/build.log
+          BUILD_EXIT="${PIPESTATUS[0]}"
+          set -e
+
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo ""
+            echo "================ RINGKASAN ERROR BUILD ================"
+            grep -nE "FAILURE:|What went wrong:|Execution failed|Caused by:|> Task .* FAILED|^e: |OutOfMemory|Could not|Failed to" /tmp/build.log | head -n 35 || true
+            echo "======================================================="
+            {
+              echo "### Ringkasan Error Build Debug APK"
+              echo '```'
+              grep -E "FAILURE:|What went wrong:|Execution failed|Caused by:|> Task .* FAILED|^e: |OutOfMemory|Could not|Failed to" /tmp/build.log | head -n 35 || tail -n 35 /tmp/build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$BUILD_EXIT"
+          fi
 
       - name: Run unit tests
         shell: bash
@@ -101,9 +133,27 @@ jobs:
           else
             GRADLE_CMD="gradle"
           fi
+
+          set +e
           "$GRADLE_CMD" :app:testDebugUnitTest \
-            --stacktrace --no-daemon --no-configuration-cache --warning-mode=summary \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
+            --warning-mode=summary \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+            2>&1 | tee /tmp/test.log
+          TEST_EXIT="${PIPESTATUS[0]}"
+          set -e
+
+          if [ "$TEST_EXIT" -ne 0 ]; then
+            {
+              echo "### Ringkasan Error Unit Test"
+              echo '```'
+              grep -E "FAILURE:|What went wrong:|Execution failed|Caused by:|FAILED|OutOfMemory" /tmp/test.log | head -n 35 || tail -n 35 /tmp/test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$TEST_EXIT"
+          fi
 
       - name: Upload Debug APK artifact
         if: success()
@@ -113,10 +163,13 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Upload test reports on failure
+      - name: Upload diagnostic logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-reports
-          path: app/build/reports/tests/testDebugUnitTest/
+          name: build-diagnostic-logs
+          path: |
+            /tmp/build.log
+            /tmp/test.log
+            app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: ignore
