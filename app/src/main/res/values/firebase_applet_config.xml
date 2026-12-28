@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-nivora-620a95b0-5efe-44db-959d-cd259f67da99</string>
+    <string name="recaptcha_site_key" translatable="false">6LcgzVIuAAAAALpyaO57J18PXFSBm3G1UV3RmeNC</string>
+</resources>

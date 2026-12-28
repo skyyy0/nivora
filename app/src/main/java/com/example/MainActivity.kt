@@ -1,0 +1,579 @@
+package com.example
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.design.NivoraRadius
+import com.example.core.design.NivoraSpacing
+import com.example.core.design.NivoraTheme
+import com.example.core.model.AppDestination
+import com.example.core.model.ThemeMode
+import com.example.core.util.UrlUtils
+import com.example.data.remote.configureAppCheck
+import com.example.feature.browser.BrowserViewModel
+import com.example.feature.browser.BrowserWebViewScreen
+import com.example.feature.browser.NewTabScreen
+import com.example.feature.browser.TabSwitcherScreen
+import com.example.feature.downloads.DownloadsScreen
+import com.example.feature.library.BookmarksScreen
+import com.example.feature.library.HistoryScreen
+import com.example.feature.partner.PartnerHubScreen
+import com.example.feature.privacy.BlockerScreen
+import com.example.feature.privacy.CookiePasteSheet
+import com.example.feature.privacy.SiteDataSheet
+import com.example.feature.search.OmniboxOverlay
+import com.example.feature.search.SearchEnginesSheet
+import com.example.feature.settings.SettingsScreen
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+
+class MainActivity : ComponentActivity() {
+
+    private var pendingDeepLink by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Wajib: Konfigurasi App Check dengan launch Intent sebelum UI/ViewModel/Firebase berjalan
+        configureAppCheck(this, intent)
+        enableEdgeToEdge()
+
+        pendingDeepLink = extractDeepLink(intent)
+
+        setContent {
+            val vm: BrowserViewModel = viewModel()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (settings.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> systemDark
+            }
+
+            LaunchedEffect(pendingDeepLink) {
+                val url = pendingDeepLink
+                if (!url.isNullOrBlank()) {
+                    vm.openNewTab(url)
+                    pendingDeepLink = null
+                }
+            }
+
+            NivoraTheme(darkTheme = useDark) {
+                NivoraAppRoot(vm = vm)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingDeepLink = extractDeepLink(intent)
+    }
+
+    private fun extractDeepLink(intent: Intent?): String? {
+        val data = intent?.dataString ?: return null
+        return if (data.startsWith("http://") || data.startsWith("https://")) data else null
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NivoraAppRoot(vm: BrowserViewModel) {
+    val context = LocalContext.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val tabs by vm.tabs.collectAsStateWithLifecycle()
+    val activeTabId by vm.activeTabId.collectAsStateWithLifecycle()
+    val closedTabs by vm.closedTabs.collectAsStateWithLifecycle()
+    val destination by vm.destination.collectAsStateWithLifecycle()
+    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val blockRules by vm.blockRules.collectAsStateWithLifecycle()
+    val blockedLog by vm.blockedLog.collectAsStateWithLifecycle()
+    val blockedCount24h by vm.blockedCount24h.collectAsStateWithLifecycle()
+    val blockedCountWeek by vm.blockedCountWeek.collectAsStateWithLifecycle()
+    val sessionBlockedCount by vm.sessionBlockedCount.collectAsStateWithLifecycle()
+    val whitelist by vm.whitelistDomains.collectAsStateWithLifecycle()
+    val searchEngines by vm.searchEngines.collectAsStateWithLifecycle()
+    val omniboxVisible by vm.omniboxVisible.collectAsStateWithLifecycle()
+    val omniboxQuery by vm.omniboxQuery.collectAsStateWithLifecycle()
+    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
+    val addressBarVisible by vm.addressBarVisible.collectAsStateWithLifecycle()
+    val findInPageVisible by vm.findInPageVisible.collectAsStateWithLifecycle()
+    val siteDataOpen by vm.siteDataSheetOpen.collectAsStateWithLifecycle()
+    val siteData by vm.siteData.collectAsStateWithLifecycle()
+    val siteDataLoading by vm.siteDataLoading.collectAsStateWithLifecycle()
+    val cookiePasteOpen by vm.cookiePasteSheetOpen.collectAsStateWithLifecycle()
+    val undoSnapshot by vm.undoSnapshotAvailable.collectAsStateWithLifecycle()
+    val aiSummaryState by vm.aiSummaryState.collectAsStateWithLifecycle()
+    val pageMenuOpen by vm.pageMenuOpen.collectAsStateWithLifecycle()
+    val searchEnginesOpen by vm.searchEnginesSheetOpen.collectAsStateWithLifecycle()
+    val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val syncInProgress by vm.syncInProgress.collectAsStateWithLifecycle()
+    val syncError by vm.syncError.collectAsStateWithLifecycle()
+    val updateInfo by vm.updateInfo.collectAsStateWithLifecycle()
+    val updateChecking by vm.updateChecking.collectAsStateWithLifecycle()
+    val lastImportSummary by vm.lastImportSummary.collectAsStateWithLifecycle()
+    val gamblingLog by vm.gamblingLog.collectAsStateWithLifecycle()
+    val gamblingWhitelist by vm.gamblingWhitelist.collectAsStateWithLifecycle()
+    val gamblingAlert by vm.gamblingAlert.collectAsStateWithLifecycle()
+    val userRole by vm.userRole.collectAsStateWithLifecycle()
+    val activeAds by vm.activeAds.collectAsStateWithLifecycle()
+    val managedAds by vm.managedAds.collectAsStateWithLifecycle()
+    val partnerItems by vm.partnerItems.collectAsStateWithLifecycle()
+    val partnerLoading by vm.partnerLoading.collectAsStateWithLifecycle()
+    val partnerError by vm.partnerError.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    // Izin notifikasi opsional untuk progres unduhan pada Android 13+
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Auth state listener strictly gating Firestore sync
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            val user = auth.currentUser
+            currentUser = user
+            vm.refreshUserRole()
+            val uid = user?.uid
+            if (!uid.isNullOrBlank()) {
+                vm.attachCloudSync(uid)
+            } else {
+                vm.detachCloudSync()
+            }
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    LaunchedEffect(snackbarMessage) {
+        val msg = snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            vm.clearMessage()
+        }
+    }
+
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+    val activeDomain = UrlUtils.extractDomain(activeTab.url)
+    val blockedForDomain = remember(blockedLog, activeDomain) {
+        blockedLog.filter { it.pageDomain.equals(activeDomain, ignoreCase = true) }
+    }
+    val gamblingForDomain = remember(gamblingLog, activeDomain) {
+        gamblingLog.filter { it.domain.equals(activeDomain, ignoreCase = true) }
+    }
+
+    if (destination == AppDestination.BROWSER && !activeTab.isNewTab) {
+        BackHandler {
+            vm.goBack()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (destination) {
+            AppDestination.BROWSER -> {
+                if (activeTab.isNewTab) {
+                    NewTabScreen(
+                        tabCount = tabs.size,
+                        blockedCountWeek = blockedCountWeek,
+                        gamblingProtectionEnabled = settings.gamblingProtectionEnabled,
+                        bookmarks = bookmarks,
+                        activeAds = activeAds,
+                        currentUser = currentUser,
+                        userRole = userRole,
+                        onOmniboxClick = vm::openOmnibox,
+                        onTabsClick = { vm.navigateTo(AppDestination.TAB_SWITCHER) },
+                        onBookmarksClick = { vm.navigateTo(AppDestination.BOOKMARKS) },
+                        onHistoryClick = { vm.navigateTo(AppDestination.HISTORY) },
+                        onDownloadsClick = { vm.navigateTo(AppDestination.DOWNLOADS) },
+                        onBlockerClick = { vm.navigateTo(AppDestination.BLOCKER) },
+                        onPartnerHubClick = { vm.navigateTo(AppDestination.PARTNER_HUB) },
+                        onSearchEnginesClick = vm::openSearchEnginesSheet,
+                        onSettingsClick = { vm.navigateTo(AppDestination.SETTINGS) },
+                        onOpenGoogleSearchLogin = vm::openGoogleSearchSignIn,
+                        onAuthChanged = {
+                            currentUser = Firebase.auth.currentUser
+                            vm.refreshUserRole()
+                        },
+                        onShowMessage = vm::showMessage,
+                        onOpenUrl = vm::loadUrlInActiveTab
+                    )
+                } else {
+                    BrowserWebViewScreen(
+                        tab = activeTab,
+                        tabCount = tabs.size,
+                        blockedCountForDomain = blockedForDomain.size,
+                        addressBarVisible = addressBarVisible,
+                        findInPageVisible = findInPageVisible,
+                        aiSummaryState = aiSummaryState,
+                        gamblingAlert = gamblingAlert,
+                        provideWebView = vm::getOrCreateWebView,
+                        onBack = { vm.goBack() },
+                        onForward = vm::goForward,
+                        onTabsClick = { vm.navigateTo(AppDestination.TAB_SWITCHER) },
+                        onNewTabClick = { vm.openNewTab() },
+                        onMenuClick = { vm.togglePageMenu(true) },
+                        onShieldClick = vm::openSiteData,
+                        onAddressClick = vm::openOmnibox,
+                        onReload = vm::reloadActiveTab,
+                        onGoHome = vm::returnToNewTab,
+                        onCopyError = { err -> vm.copyToClipboard(context, "Pesan error", err) },
+                        onFindQueryChange = vm::findInPage,
+                        onFindNext = vm::findNextMatch,
+                        onCloseFind = { vm.toggleFindInPage(false) },
+                        onRefreshAiSummary = vm::refreshAiSummary,
+                        onDismissAiSummary = vm::dismissAiSummary,
+                        onOpenAiSource = vm::loadUrlInActiveTab,
+                        onCopyAiSummary = { text -> vm.copyToClipboard(context, "Ringkasan", text) },
+                        onDismissBlockedNav = vm::dismissBlockedNavBack,
+                        onForceOpenBlockedNav = vm::forceOpenBlockedDomain,
+                        onDismissGamblingWarning = vm::dismissGamblingWarning,
+                        onHomeFromGamblingWarning = vm::returnHomeFromGamblingWarning,
+                        onWhitelistGamblingDomain = vm::whitelistGamblingDomain
+                    )
+                }
+            }
+
+            AppDestination.TAB_SWITCHER -> {
+                TabSwitcherScreen(
+                    tabs = tabs,
+                    activeTabId = activeTabId,
+                    hasClosedTab = closedTabs.isNotEmpty(),
+                    onSelectTab = vm::selectTab,
+                    onCloseTab = vm::closeTab,
+                    onNewTab = { vm.openNewTab() },
+                    onReopenClosedTab = vm::reopenLastClosedTab,
+                    onOmniboxClick = vm::openOmnibox,
+                    onBack = { vm.navigateTo(AppDestination.BROWSER) },
+                    onSettingsClick = { vm.navigateTo(AppDestination.SETTINGS) }
+                )
+            }
+
+            AppDestination.BOOKMARKS -> {
+                BookmarksScreen(
+                    bookmarks = bookmarks,
+                    folders = folders,
+                    lastImportSummary = lastImportSummary,
+                    onOpenUrl = { url -> vm.loadUrlInActiveTab(url) },
+                    onDeleteBookmark = vm::deleteBookmark,
+                    onAddFolder = vm::addFolder,
+                    onImportHtml = vm::importBookmarksHtml,
+                    onUndoImport = vm::undoLastBookmarkImport,
+                    onBack = { vm.navigateTo(AppDestination.BROWSER) }
+                )
+            }
+
+            AppDestination.HISTORY -> {
+                HistoryScreen(
+                    history = history,
+                    onOpenUrl = { url -> vm.loadUrlInActiveTab(url) },
+                    onDeleteItem = vm::deleteHistoryItem,
+                    onDeletePeriod = vm::deleteHistoryPeriod,
+                    onBack = { vm.navigateTo(AppDestination.BROWSER) }
+                )
+            }
+
+            AppDestination.DOWNLOADS -> {
+                DownloadsScreen(
+                    downloads = downloads,
+                    onDeleteDownload = vm::deleteDownload,
+                    onOpenInBrowser = { url -> vm.loadUrlInActiveTab(url) },
+                    onBack = { vm.navigateTo(AppDestination.BROWSER) }
+                )
+            }
+
+            AppDestination.BLOCKER -> {
+                BlockerScreen(
+                    blockedCount24h = blockedCount24h,
+                    sessionBlockedCount = sessionBlockedCount,
+                    rules = blockRules,
+                    logs = blockedLog,
+                    whitelistedDomains = whitelist,
+                    onToggleRule = vm::toggleBlockRule,
+                    onAddRule = vm::addCustomBlockRule,
+                    onToggleWhitelist = vm::toggleDomainWhitelist,
+                    onBack = { vm.navigateTo(AppDestination.BROWSER) }
+                )
+            }
+
+            AppDestination.PARTNER_HUB -> {
+                PartnerHubScreen(
+                    role = userRole,
+                    currentEmail = currentUser?.email,
+                    partnerItems = partnerItems,
+                    managedAds = managedAds,
+                    loading = partnerLoading,
+                    errorMessage = partnerError,
+                    onSaveAd = vm::saveAdPlacement,
+                    onDeleteAd = vm::deleteAdPlacement,
+                    onCreatePartnerContent = vm::createPartnerContentItem,
+                    onDeletePartnerContent = vm::deletePartnerContentItem,
+                    onOpenUrl = vm::loadUrlInActiveTab,
+                    onOpenSettingsForLogin = { vm.navigateTo(AppDestination.SETTINGS) },
+                    onBack = { vm.navigateTo(AppDestination.BROWSER) }
+                )
+            }
+
+            AppDestination.SETTINGS -> {
+                SettingsScreen(
+                    settings = settings,
+                    currentUser = currentUser,
+                    userRole = userRole,
+                    gamblingWhitelist = gamblingWhitelist,
+                    gamblingLogs = gamblingLog,
+                    syncInProgress = syncInProgress,
+                    syncError = syncError,
+                    updateInfo = updateInfo,
+                    updateChecking = updateChecking,
+                    onSetThemeMode = vm::setThemeMode,
+                    onSetFontScale = vm::setFontScale,
+                    onSetDesktopMode = vm::setDesktopMode,
+                    onToggleGamblingProtection = vm::toggleGamblingProtection,
+                    onRemoveGamblingWhitelist = vm::removeGamblingWhitelistDomain,
+                    onClearGamblingLogs = vm::clearGamblingLogs,
+                    onOpenSearchEngines = vm::openSearchEnginesSheet,
+                    onOpenBlocker = { vm.navigateTo(AppDestination.BLOCKER) },
+                    onOpenPartnerHub = { vm.navigateTo(AppDestination.PARTNER_HUB) },
+                    onOpenBookmarks = { vm.navigateTo(AppDestination.BOOKMARKS) },
+                    onOpenHistory = { vm.navigateTo(AppDestination.HISTORY) },
+                    onOpenDownloads = { vm.navigateTo(AppDestination.DOWNLOADS) },
+                    onOpenUrl = vm::loadUrlInActiveTab,
+                    onOpenGoogleSearchLogin = vm::openGoogleSearchSignIn,
+                    onSyncNow = vm::triggerManualSync,
+                    onBeforeSignOut = { vm.detachCloudSync() },
+                    onClearLocalOnSignOut = vm::clearLocalDataOnSignOut,
+                    onAuthChanged = {
+                        currentUser = Firebase.auth.currentUser
+                        vm.refreshUserRole()
+                    },
+                    onCheckUpdates = { vm.checkForUpdatesIfDue(force = true) },
+                    onDownloadUpdate = { info -> vm.downloadUpdateApk(context, info) },
+                    onShowMessage = vm::showMessage,
+                    onBack = { vm.navigateTo(AppDestination.BROWSER) }
+                )
+            }
+        }
+
+        if (omniboxVisible) {
+            OmniboxOverlay(
+                query = omniboxQuery,
+                activeEngine = vm.activeSearchEngine(),
+                engines = searchEngines,
+                suggestions = suggestions,
+                onQueryChange = vm::onOmniboxQueryChanged,
+                onSubmit = vm::loadUrlInActiveTab,
+                onSelectEngine = { engine ->
+                    if (activeDomain.isNotBlank()) {
+                        vm.setSiteEngineOverride(activeDomain, engine.id)
+                    } else {
+                        vm.setDefaultSearchEngine(engine.id)
+                    }
+                },
+                onManageEngines = vm::openSearchEnginesSheet,
+                onClose = vm::closeOmnibox
+            )
+        }
+
+        if (siteDataOpen) {
+            SiteDataSheet(
+                domain = activeDomain,
+                snapshot = siteData,
+                loading = siteDataLoading,
+                blockedLogsForDomain = blockedForDomain,
+                gamblingLogsForDomain = gamblingForDomain,
+                isWhitelisted = activeDomain in whitelist,
+                undoSnapshot = undoSnapshot,
+                onRefresh = { vm.refreshSiteData(activeDomain) },
+                onOpenPasteSheet = vm::openCookiePasteSheet,
+                onUpdateCookie = { c -> vm.saveOrUpdateCookie(activeDomain, c) },
+                onDeleteCookie = { c -> vm.deleteSingleCookie(activeDomain, c) },
+                onClearCookies = { vm.clearAllCookiesForDomain(activeDomain) },
+                onDeleteStorageKey = { key -> vm.deleteLocalStorageKey(activeDomain, key) },
+                onClearAllSiteData = { vm.clearAllSiteData(activeDomain) },
+                onToggleWhitelist = { vm.toggleDomainWhitelist(activeDomain) },
+                onUndo = vm::undoLastCookieChange,
+                onExportText = { vm.exportCookiesText(activeDomain) },
+                onDismiss = vm::closeSiteData
+            )
+        }
+
+        if (cookiePasteOpen) {
+            CookiePasteSheet(
+                domain = activeDomain,
+                existingCookies = siteData?.cookies.orEmpty(),
+                onApplyDiff = { diff, done -> vm.applyCookieDiff(activeDomain, diff, done) },
+                onDismiss = vm::closeCookiePasteSheet
+            )
+        }
+
+        if (searchEnginesOpen) {
+            SearchEnginesSheet(
+                engines = searchEngines,
+                defaultEngineId = settings.defaultEngineId,
+                onSetDefault = vm::setDefaultSearchEngine,
+                onSaveEngine = vm::saveSearchEngine,
+                onDeleteEngine = vm::deleteCustomSearchEngine,
+                onDismiss = vm::closeSearchEnginesSheet
+            )
+        }
+
+        if (pageMenuOpen) {
+            ModalBottomSheet(
+                onDismissRequest = { vm.togglePageMenu(false) },
+                shape = RoundedCornerShape(topStart = NivoraRadius.Sheet, topEnd = NivoraRadius.Sheet)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NivoraSpacing.Lg)
+                        .padding(bottom = NivoraSpacing.Xxl)
+                ) {
+                    Text("Menu Halaman", style = MaterialTheme.typography.titleLarge)
+                    MenuSheetRow(Icons.Rounded.Shield, "Site Data & Cookie ($activeDomain)") {
+                        vm.openSiteData()
+                    }
+                    MenuSheetRow(Icons.Rounded.Refresh, "Muat ulang") {
+                        vm.togglePageMenu(false)
+                        vm.reloadActiveTab()
+                    }
+                    MenuSheetRow(Icons.Rounded.BookmarkAdd, "Simpan ke Bookmark") {
+                        vm.bookmarkCurrentTab()
+                    }
+                    MenuSheetRow(Icons.Rounded.FindInPage, "Cari di halaman") {
+                        vm.toggleFindInPage(true)
+                    }
+                    MenuSheetRow(Icons.Rounded.ContentCopy, "Salin tautan") {
+                        vm.copyToClipboard(context, "Tautan", activeTab.url)
+                        vm.togglePageMenu(false)
+                    }
+                    MenuSheetRow(Icons.Rounded.Share, "Bagikan") {
+                        vm.shareCurrentPage(context)
+                    }
+                    MenuSheetRow(Icons.Rounded.Print, "Cetak ke PDF") {
+                        vm.printCurrentPage(context)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = NivoraSpacing.Sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.DesktopWindows, contentDescription = null)
+                        Spacer(modifier = Modifier.width(NivoraSpacing.Md))
+                        Text("Mode Desktop", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Switch(checked = settings.desktopMode, onCheckedChange = vm::setDesktopMode)
+                    }
+                    MenuSheetRow(Icons.Rounded.BookmarkBorder, "Bookmark") {
+                        vm.navigateTo(AppDestination.BOOKMARKS)
+                    }
+                    MenuSheetRow(Icons.Rounded.History, "Riwayat") {
+                        vm.navigateTo(AppDestination.HISTORY)
+                    }
+                    MenuSheetRow(Icons.Rounded.Download, "Unduhan") {
+                        vm.navigateTo(AppDestination.DOWNLOADS)
+                    }
+                    MenuSheetRow(Icons.Rounded.Settings, "Pengaturan") {
+                        vm.navigateTo(AppDestination.SETTINGS)
+                    }
+                }
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 128.dp, start = NivoraSpacing.Lg, end = NivoraSpacing.Lg)
+        )
+    }
+}
+
+@Composable
+private fun MenuSheetRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = NivoraSpacing.Md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.width(NivoraSpacing.Md))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}

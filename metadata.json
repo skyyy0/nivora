@@ -1,0 +1,6 @@
+{
+  "name": "Nivora",
+  "description": "Browser Android dengan panel Site Data per domain, manajer cookie dan normalisasi paste-replace, pemblokir tracker, ringkasan AI, dan sinkronisasi akun Google.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

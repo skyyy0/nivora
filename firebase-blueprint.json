@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Pengaturan dan profil sinkronisasi pengguna Nivora. Cookie tidak pernah disimpan di Firestore.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "Nama tampilan pengguna (opsional)" },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "fontScale": { "type": "integer", "description": "Skala font persentase: 85, 100, 115, atau 130" },
+        "desktopMode": { "type": "boolean", "description": "Status mode desktop default" },
+        "defaultEngineId": { "type": "string", "description": "ID mesin pencari bawaan" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["themeMode", "fontScale", "desktopMode", "defaultEngineId", "createdAt", "updatedAt"]
+    },
+    "BookmarkSync": {
+      "title": "BookmarkSync",
+      "description": "Dokumen bookmark yang disinkronkan per pengguna",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "folderId": { "type": "string" },
+        "deletedAt": { "type": "integer", "description": "Soft-delete epoch millis atau tidak ada" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["url", "title", "createdAt", "updatedAt"]
+    },
+    "HistorySync": {
+      "title": "HistorySync",
+      "description": "Dokumen riwayat penelusuran yang disinkronkan per pengguna",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "visitCount": { "type": "integer" },
+        "visitedAt": { "type": "integer" },
+        "deletedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["url", "title", "visitCount", "visitedAt", "createdAt", "updatedAt"]
+    },
+    "FolderSync": {
+      "title": "FolderSync",
+      "description": "Folder bookmark tingkat tunggal per pengguna",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "parentId": { "type": "string" },
+        "deletedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "createdAt", "updatedAt"]
+    },
+    "BlockRuleSync": {
+      "title": "BlockRuleSync",
+      "description": "Aturan pemblokir tracker dan iklan per pengguna",
+      "type": "object",
+      "properties": {
+        "pattern": { "type": "string" },
+        "category": { "type": "string", "enum": ["IKLAN", "PELACAK", "ANALYTICS", "MEDIA", "CDN"] },
+        "enabled": { "type": "boolean" },
+        "deletedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["pattern", "category", "enabled", "createdAt", "updatedAt"]
+    },
+    "AdPlacement": {
+      "title": "AdPlacement",
+      "description": "Slot iklan Nivora yang dikelola Partner (ukuran SMALL) atau Developer (ukuran bebas).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "targetUrl": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "size": { "type": "string", "enum": ["SMALL", "MEDIUM", "LARGE", "BANNER", "FULL"] },
+        "enabled": { "type": "boolean" },
+        "ownerUid": { "type": "string" },
+        "ownerRole": { "type": "string", "enum": ["PARTNER", "DEVELOPER"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "targetUrl", "size", "enabled", "ownerUid", "ownerRole", "createdAt", "updatedAt"]
+    },
+    "PartnerContent": {
+      "title": "PartnerContent",
+      "description": "Konten atau rilis fitur terkunci khusus Partner dan Developer.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "linkUrl": { "type": "string" },
+        "authorName": { "type": "string" },
+        "tier": { "type": "string", "enum": ["PARTNER", "DEVELOPER"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "tier", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/ads/{adId}": {
+      "schema": { "$ref": "#/entities/AdPlacement" },
+      "description": "Iklan aktif publik. Partner hanya boleh SMALL miliknya; Developer bebas."
+    },
+    "/partner_content/{docId}": {
+      "schema": { "$ref": "#/entities/PartnerContent" },
+      "description": "Vault konten terkunci khusus Partner dan Developer."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil dan preferensi pengguna (tidak dapat dihapus)"
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/BookmarkSync" },
+      "description": "Koleksi bookmark milik pengguna"
+    },
+    "/users/{userId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/HistorySync" },
+      "description": "Koleksi riwayat milik pengguna"
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/FolderSync" },
+      "description": "Koleksi folder bookmark milik pengguna"
+    },
+    "/users/{userId}/blocklist/{ruleId}": {
+      "schema": { "$ref": "#/entities/BlockRuleSync" },
+      "description": "Koleksi aturan pemblokir tracker milik pengguna"
+    }
+  }
+}

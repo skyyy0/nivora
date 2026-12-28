@@ -1,0 +1,286 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedEmail(email) {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == email;
+    }
+
+    function isDeveloper() {
+      return isVerifiedEmail('sekay77771@gmail.com');
+    }
+
+    function isPartner() {
+      return isVerifiedEmail('ap8607345@gmail.com');
+    }
+
+    function isPrivileged() {
+      return isDeveloper() || isPartner();
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalInt(data, field) {
+      return !(field in data) || (data[field] is int && data[field] >= 0);
+    }
+
+    function isValidHttpUrl(val) {
+      return val is string &&
+             val.size() >= 8 &&
+             val.size() <= 2048 &&
+             (val.matches('^https://.*') || val.matches('^http://.*'));
+    }
+
+    function isValidUserProfile(data) {
+      return isValidOptionalString(data, 'displayName', 100) &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.fontScale in [85, 100, 115, 130] &&
+             data.desktopMode is bool &&
+             data.defaultEngineId is string &&
+             data.defaultEngineId.size() >= 1 &&
+             data.defaultEngineId.size() <= 64 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBookmark(data) {
+      return data.url is string && data.url.size() >= 1 && data.url.size() <= 2048 &&
+             data.title is string && data.title.size() <= 300 &&
+             isValidOptionalString(data, 'folderId', 128) &&
+             isValidOptionalInt(data, 'deletedAt') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHistory(data) {
+      return data.url is string && data.url.size() >= 1 && data.url.size() <= 2048 &&
+             data.title is string && data.title.size() <= 300 &&
+             data.visitCount is int && data.visitCount >= 1 && data.visitCount <= 1000000 &&
+             data.visitedAt is int && data.visitedAt >= 0 &&
+             isValidOptionalInt(data, 'deletedAt') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFolder(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             isValidOptionalString(data, 'parentId', 128) &&
+             isValidOptionalInt(data, 'deletedAt') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBlockRule(data) {
+      return data.pattern is string && data.pattern.size() >= 2 && data.pattern.size() <= 256 &&
+             data.category in ['IKLAN', 'PELACAK', 'ANALYTICS', 'MEDIA', 'CDN'] &&
+             data.enabled is bool &&
+             isValidOptionalInt(data, 'deletedAt') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAd(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             isValidOptionalString(data, 'description', 300) &&
+             isValidHttpUrl(data.targetUrl) &&
+             (!( 'imageUrl' in data) || isValidHttpUrl(data.imageUrl)) &&
+             data.size in ['SMALL', 'MEDIUM', 'LARGE', 'BANNER', 'FULL'] &&
+             data.enabled is bool &&
+             data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.ownerRole in ['PARTNER', 'DEVELOPER'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPartnerContent(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.body is string && data.body.size() >= 2 && data.body.size() <= 2000 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             (!( 'linkUrl' in data) || isValidHttpUrl(data.linkUrl)) &&
+             isValidOptionalString(data, 'authorName', 100) &&
+             data.tier in ['PARTNER', 'DEVELOPER'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Koleksi Iklan Nivora (publik baca, tulis hanya Partner SMALL atau Developer bebas) ---
+    match /ads/{adId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(adId) &&
+                       incoming().keys().hasAll(['title', 'targetUrl', 'size', 'enabled', 'ownerUid', 'ownerRole', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'targetUrl', 'imageUrl', 'size', 'enabled', 'ownerUid', 'ownerRole', 'createdAt', 'updatedAt']) &&
+                       isValidAd(incoming()) &&
+                       (
+                         (isDeveloper() && incoming().ownerRole == 'DEVELOPER') ||
+                         (isPartner() && incoming().ownerRole == 'PARTNER' && incoming().size == 'SMALL')
+                       );
+
+      allow update: if isValidId(adId) &&
+                       isValidAd(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().ownerRole == existing().ownerRole &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'targetUrl', 'imageUrl', 'size', 'enabled', 'updatedAt']) &&
+                       (
+                         isDeveloper() ||
+                         (isPartner() && existing().ownerUid == request.auth.uid && incoming().size == 'SMALL')
+                       );
+
+      allow delete: if isValidId(adId) &&
+                       (
+                         isDeveloper() ||
+                         (isPartner() && existing().ownerUid == request.auth.uid)
+                       );
+    }
+
+    // --- Konten Terkunci Khusus Partner & Developer ---
+    match /partner_content/{docId} {
+      allow get: if isValidId(docId) &&
+                    (isDeveloper() || (isPartner() && existing().tier == 'PARTNER'));
+      allow list: if isDeveloper() || (isPartner() && existing().tier == 'PARTNER');
+
+      allow create: if isDeveloper() &&
+                       isValidId(docId) &&
+                       incoming().keys().hasAll(['title', 'body', 'category', 'tier', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'body', 'category', 'linkUrl', 'authorName', 'tier', 'createdAt', 'updatedAt']) &&
+                       isValidPartnerContent(incoming());
+
+      allow update: if isDeveloper() &&
+                       isValidId(docId) &&
+                       isValidPartnerContent(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'linkUrl', 'authorName', 'tier', 'updatedAt']);
+
+      allow delete: if isDeveloper() && isValidId(docId);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['themeMode', 'fontScale', 'desktopMode', 'defaultEngineId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['displayName', 'themeMode', 'fontScale', 'desktopMode', 'defaultEngineId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'themeMode', 'fontScale', 'desktopMode', 'defaultEngineId', 'updatedAt']);
+
+      // Dokumen profil pengguna tidak dapat dihapus sesuai PRD Nivora
+      allow delete: if false;
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().keys().hasAll(['url', 'title', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['url', 'title', 'folderId', 'deletedAt', 'createdAt', 'updatedAt']) &&
+                         isValidBookmark(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(bookmarkId) &&
+                         isValidBookmark(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['url', 'title', 'folderId', 'deletedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+
+      match /history/{historyId} {
+        allow get: if isOwner(userId) && isValidId(historyId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(historyId) &&
+                         incoming().keys().hasAll(['url', 'title', 'visitCount', 'visitedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['url', 'title', 'visitCount', 'visitedAt', 'deletedAt', 'createdAt', 'updatedAt']) &&
+                         isValidHistory(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(historyId) &&
+                         isValidHistory(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['url', 'title', 'visitCount', 'visitedAt', 'deletedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(historyId);
+      }
+
+      match /folders/{folderId} {
+        allow get: if isOwner(userId) && isValidId(folderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(folderId) &&
+                         incoming().keys().hasAll(['name', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'parentId', 'deletedAt', 'createdAt', 'updatedAt']) &&
+                         isValidFolder(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(folderId) &&
+                         isValidFolder(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'deletedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(folderId);
+      }
+
+      match /blocklist/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().keys().hasAll(['pattern', 'category', 'enabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['pattern', 'category', 'enabled', 'deletedAt', 'createdAt', 'updatedAt']) &&
+                         isValidBlockRule(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         isValidBlockRule(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['pattern', 'category', 'enabled', 'deletedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(ruleId);
+      }
+    }
+  }
+}
