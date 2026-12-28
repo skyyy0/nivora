@@ -15,8 +15,8 @@ import java.util.concurrent.TimeUnit
 
 /** Pemeriksa versi melalui GitHub Releases API (aman saat offline). */
 class ReleaseCheckerClient(
-    private val repoOwner: String = "nivora-browser",
-    private val repoName: String = "nivora-android"
+    private val repoOwner: String = "skyyy0",
+    private val repoName: String = "nivora"
 ) {
 
     private val client = OkHttpClient.Builder()

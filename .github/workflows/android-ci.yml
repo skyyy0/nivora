@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-test:
@@ -149,6 +149,47 @@ jobs:
           name: nivora-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            VERSION_NAME="${TAG_NAME#v}"
+          else
+            VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+            if [ -z "$VERSION_NAME" ]; then
+              VERSION_NAME="1.0.1"
+            fi
+            TAG_NAME="v${VERSION_NAME}"
+          fi
+
+          mkdir -p dist
+          SRC_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$SRC_APK" ]; then
+            echo "::error::APK file not found in app/build/outputs/apk/debug/"
+            exit 1
+          fi
+          RELEASE_APK="dist/Nivora-${TAG_NAME}.apk"
+          cp "$SRC_APK" "$RELEASE_APK"
+
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Updating existing release $TAG_NAME..."
+            gh release upload "$TAG_NAME" "$RELEASE_APK" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            echo "Creating new release $TAG_NAME..."
+            gh release create "$TAG_NAME" "$RELEASE_APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Nivora ${TAG_NAME}" \
+              --notes "Build otomatis Nivora Browser ${TAG_NAME} dari GitHub Actions (commit ${GITHUB_SHA::7})."
+          fi
+
+          echo "### GitHub Release Dipublikasikan" >> "$GITHUB_STEP_SUMMARY"
+          echo "Unduh APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG_NAME}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run unit tests
         shell: bash
