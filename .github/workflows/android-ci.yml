@@ -81,29 +81,50 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
               printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             else
               printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r ' | base64 -d > app/google-services.json
             fi
             echo "Restored app/google-services.json from secret."
+            echo "- **Firebase / Login Google:** AKTIF (dari secret \`GOOGLE_SERVICES_JSON\`)" >> "$GITHUB_STEP_SUMMARY"
           elif [ -f app/google-services.json ]; then
             echo "Using repository app/google-services.json."
+            echo "- **Firebase / Login Google:** AKTIF (dari file \`app/google-services.json\`)" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::notice::app/google-services.json not present; building APK without Google Services config."
+            echo "::warning::app/google-services.json tidak ada; login Google akan nonaktif pada APK ini."
+            echo "- **Firebase / Login Google:** NONAKTIF (tambahkan \`GOOGLE_SERVICES_JSON\` di repo Secrets atau commit \`app/google-services.json\`)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Prepare debug keystore
         shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          EXPECTED_SHA1="76:4B:04:19:42:FA:A5:A7:4C:4B:D6:54:08:19:32:55:F8:71:EF:4E"
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore
+            KEY_SOURCE="secret DEBUG_KEYSTORE_BASE64"
+          elif [ -f debug.keystore.base64 ]; then
             tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
+            KEY_SOURCE="file debug.keystore.base64"
           else
+            echo "::warning::debug.keystore.base64 tidak ditemukan! Membuat keystore baru (akan membuat update langsung & login Google gagal karena beda signature)."
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            KEY_SOURCE="keystore baru (DARURAT - update langsung tidak cocok!)"
+          fi
+          ACTUAL_SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA1:' | awk '{print $2}' || true)"
+          echo "Keystore source: $KEY_SOURCE"
+          echo "Keystore SHA-1: $ACTUAL_SHA1"
+          echo "- **Keystore:** $KEY_SOURCE" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **SHA-1 APK:** \`${ACTUAL_SHA1:-unknown}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$ACTUAL_SHA1" ] && [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
+            echo "::warning::SHA-1 keystore berbeda dari yang terdaftar di google-services.json ($EXPECTED_SHA1)!"
+            echo "- **Peringatan SHA-1:** berbeda dari \`$EXPECTED_SHA1\` (tambahkan SHA-1 baru ke Firebase Console jika ingin Login Google berjalan)." >> "$GITHUB_STEP_SUMMARY"
           fi
           ls -la debug.keystore
 

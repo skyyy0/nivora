@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -48,16 +47,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -69,7 +67,6 @@ import com.example.core.design.NivoraRadius
 import com.example.core.design.NivoraSpacing
 import com.example.core.model.TabState
 import com.example.core.util.UrlUtils
-import kotlin.math.roundToInt
 
 /** Layar Tab Switcher v1.0.1 dengan gestur swipe ke atas untuk menutup tab dan lencana proteksi judi. */
 @Composable
@@ -225,8 +222,10 @@ private fun TabCarouselCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .offset { IntOffset(0, animatedOffset.roundToInt()) }
-            .alpha(cardAlpha)
+            .graphicsLayer {
+                translationY = animatedOffset
+                alpha = cardAlpha
+            }
             .height(108.dp)
             .clip(RoundedCornerShape(NivoraRadius.Card))
             .background(

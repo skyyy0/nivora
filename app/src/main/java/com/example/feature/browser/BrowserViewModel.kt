@@ -85,7 +85,9 @@ class BrowserViewModel @JvmOverloads constructor(
 
     private val webViews = mutableMapOf<String, WebView>()
     private val liveWebViewOrder = ArrayDeque<String>()
+    private val lastScrollPositions = mutableMapOf<String, Int>()
     private val maxLiveWebViews = 3
+    private var accumulatedScrollDelta = 0
     private var activeSyncJob: Job? = null
     private var adsJob: Job? = null
     private var partnerJob: Job? = null
@@ -309,13 +311,30 @@ class BrowserViewModel @JvmOverloads constructor(
         },
         onScrollChanged = { scrollY, deltaY ->
             val current = _activeTabId.value
-            _tabs.value = _tabs.value.map {
-                if (it.id == current) it.copy(scrollPosition = scrollY) else it
+            lastScrollPositions[current] = scrollY
+            if (scrollY <= 48) {
+                accumulatedScrollDelta = 0
+                if (!_addressBarVisible.value) {
+                    _addressBarVisible.value = true
+                }
+                return@WebKitEngine
             }
-            if (deltaY > 24 && scrollY > 120) {
-                _addressBarVisible.value = false
-            } else if (deltaY < -18 || scrollY < 48) {
-                _addressBarVisible.value = true
+            // Akumulasi delta agar tidak recompose pada tiap pixel scroll
+            if ((deltaY > 0 && accumulatedScrollDelta < 0) || (deltaY < 0 && accumulatedScrollDelta > 0)) {
+                accumulatedScrollDelta = deltaY
+            } else {
+                accumulatedScrollDelta += deltaY
+            }
+            if (accumulatedScrollDelta > 96 && scrollY > 160) {
+                if (_addressBarVisible.value) {
+                    _addressBarVisible.value = false
+                }
+                accumulatedScrollDelta = 0
+            } else if (accumulatedScrollDelta < -64) {
+                if (!_addressBarVisible.value) {
+                    _addressBarVisible.value = true
+                }
+                accumulatedScrollDelta = 0
             }
         },
         onErrorOccurred = { url, msg ->
@@ -350,17 +369,30 @@ class BrowserViewModel @JvmOverloads constructor(
         }
         viewModelScope.launch {
             engine.state.collect { eng ->
-                _tabs.value = _tabs.value.map { tab ->
-                    if (tab.id == _activeTabId.value && !tab.isNewTab) {
-                        tab.copy(
-                            progress = eng.progress,
-                            loading = eng.loading,
-                            canGoBack = eng.canGoBack,
-                            canGoForward = eng.canGoForward,
-                            title = eng.title.ifBlank { tab.title }
-                        )
-                    } else tab
+                val activeId = _activeTabId.value
+                val currentList = _tabs.value
+                val idx = currentList.indexOfFirst { it.id == activeId && !it.isNewTab }
+                if (idx == -1) return@collect
+                val tab = currentList[idx]
+                val nextTitle = eng.title.ifBlank { tab.title }
+                if (
+                    tab.progress == eng.progress &&
+                    tab.loading == eng.loading &&
+                    tab.canGoBack == eng.canGoBack &&
+                    tab.canGoForward == eng.canGoForward &&
+                    tab.title == nextTitle
+                ) {
+                    return@collect
                 }
+                val updated = currentList.toMutableList()
+                updated[idx] = tab.copy(
+                    progress = eng.progress,
+                    loading = eng.loading,
+                    canGoBack = eng.canGoBack,
+                    canGoForward = eng.canGoForward,
+                    title = nextTitle
+                )
+                _tabs.value = updated
             }
         }
     }

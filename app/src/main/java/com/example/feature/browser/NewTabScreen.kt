@@ -123,23 +123,34 @@ fun NewTabScreen(
     var signInLoading by remember { mutableStateOf(false) }
     var loginPromptDismissed by rememberSaveable { mutableStateOf(false) }
 
-    val shortcuts = listOf(
-        ShortcutChipData("bm", "Bookmark", Icons.Rounded.Bookmark, onBookmarksClick),
-        ShortcutChipData("hist", "Riwayat", Icons.Rounded.History, onHistoryClick),
-        ShortcutChipData("dl", "Unduhan", Icons.Rounded.Download, onDownloadsClick),
-        ShortcutChipData("set", "Setelan", Icons.Rounded.Settings, onSettingsClick),
-        ShortcutChipData("prot", "Proteksi", Icons.Rounded.Shield, onBlockerClick),
-        ShortcutChipData(
-            id = "partner",
-            label = if (userRole == UserRole.DEVELOPER) "Developer" else "Partner",
-            icon = when (userRole) {
-                UserRole.DEVELOPER -> Icons.Rounded.Verified
-                UserRole.PARTNER -> Icons.Rounded.WorkspacePremium
-                UserRole.USER -> Icons.Rounded.LockOpen
-            },
-            onClick = onPartnerHubClick
+    val shortcuts = remember(
+        userRole,
+        onBookmarksClick,
+        onHistoryClick,
+        onDownloadsClick,
+        onSettingsClick,
+        onBlockerClick,
+        onPartnerHubClick
+    ) {
+        listOf(
+            ShortcutChipData("bm", "Bookmark", Icons.Rounded.Bookmark, onBookmarksClick),
+            ShortcutChipData("hist", "Riwayat", Icons.Rounded.History, onHistoryClick),
+            ShortcutChipData("dl", "Unduhan", Icons.Rounded.Download, onDownloadsClick),
+            ShortcutChipData("set", "Setelan", Icons.Rounded.Settings, onSettingsClick),
+            ShortcutChipData("prot", "Proteksi", Icons.Rounded.Shield, onBlockerClick),
+            ShortcutChipData(
+                id = "partner",
+                label = if (userRole == UserRole.DEVELOPER) "Developer" else "Partner",
+                icon = when (userRole) {
+                    UserRole.DEVELOPER -> Icons.Rounded.Verified
+                    UserRole.PARTNER -> Icons.Rounded.WorkspacePremium
+                    UserRole.USER -> Icons.Rounded.LockOpen
+                },
+                onClick = onPartnerHubClick
+            )
         )
-    )
+    }
+    val quickLinks = remember(bookmarks) { bookmarks.take(6) }
 
     AmbientWallpaperBackdrop(blurred = false, modifier = modifier) {
         Column(
@@ -539,16 +550,16 @@ fun NewTabScreen(
                 modifier = Modifier.padding(bottom = NivoraSpacing.Sm)
             )
 
-            if (bookmarks.isNotEmpty()) {
+            if (quickLinks.isNotEmpty()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    bookmarks.take(6).forEachIndexed { idx, bm ->
+                    quickLinks.forEachIndexed { idx, bm ->
                         QuickLinkRow(
                             icon = Icons.Rounded.Language,
                             title = bm.title.ifBlank { UrlUtils.extractDomain(bm.url) },
                             subtitle = UrlUtils.extractDomain(bm.url).ifBlank { bm.url },
                             onClick = { onOpenUrl(bm.url) }
                         )
-                        if (idx < bookmarks.take(6).lastIndex) {
+                        if (idx < quickLinks.lastIndex) {
                             HorizontalDivider(
                                 color = NivoraColors.GlassBorderSubtle,
                                 thickness = 0.5.dp,

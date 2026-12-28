@@ -151,18 +151,20 @@ fun LiquidGlassSurface(
     borderWidth: Dp = 1.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val fillBrush = remember(fillColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                fillColor.copy(alpha = (fillColor.alpha + 0.10f).coerceAtMost(0.95f)),
+                fillColor
+            )
+        )
+    }
+    val borderStroke = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        fillColor.copy(alpha = (fillColor.alpha + 0.10f).coerceAtMost(0.95f)),
-                        fillColor
-                    )
-                )
-            )
-            .border(BorderStroke(borderWidth, borderColor), shape),
+            .background(fillBrush)
+            .border(borderStroke, shape),
         content = {
             // Pantulan specular tipis di sisi atas
             Box(
@@ -195,6 +197,25 @@ fun GlassOmniboxPill(
         label = "omnibox_scale"
     )
 
+    val pillBrush = remember(showWarmRightTint) {
+        if (showWarmRightTint) {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    NivoraColors.GlassOmniboxStart,
+                    NivoraColors.GlassOmniboxMid,
+                    NivoraColors.GlassOmniboxEnd
+                )
+            )
+        } else {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    NivoraColors.GlassLightBarFill,
+                    NivoraColors.GlassLightBarFill
+                )
+            )
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -204,24 +225,7 @@ fun GlassOmniboxPill(
             }
             .height(52.dp)
             .clip(RoundedCornerShape(NivoraRadius.Pill))
-            .background(
-                if (showWarmRightTint) {
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            NivoraColors.GlassOmniboxStart,
-                            NivoraColors.GlassOmniboxMid,
-                            NivoraColors.GlassOmniboxEnd
-                        )
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            NivoraColors.GlassLightBarFill,
-                            NivoraColors.GlassLightBarFill
-                        )
-                    )
-                }
-            )
+            .background(pillBrush)
             .border(
                 width = 1.dp,
                 color = NivoraColors.GlassSpecularBorder,

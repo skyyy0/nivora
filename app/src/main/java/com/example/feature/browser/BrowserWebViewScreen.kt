@@ -4,9 +4,12 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -56,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -201,15 +205,21 @@ fun BrowserWebViewScreen(
             }
 
             // Panel Ringkasan ringkas (default terlipat 2 baris, dapat diperluas atau ditutup)
-            if (aiSummaryState is AiSummaryState.Ready && tab.blockedNavState == null) {
-                AiSummaryPanelCard(
-                    state = aiSummaryState,
-                    onRefresh = onRefreshAiSummary,
-                    onDismiss = onDismissAiSummary,
-                    onOpenSource = onOpenAiSource,
-                    onCopy = onCopyAiSummary,
-                    modifier = Modifier.padding(horizontal = NivoraSpacing.Md, vertical = NivoraSpacing.Xs)
-                )
+            AnimatedVisibility(
+                visible = aiSummaryState is AiSummaryState.Ready && tab.blockedNavState == null,
+                enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)) + fadeOut()
+            ) {
+                (aiSummaryState as? AiSummaryState.Ready)?.let { ready ->
+                    AiSummaryPanelCard(
+                        state = ready,
+                        onRefresh = onRefreshAiSummary,
+                        onDismiss = onDismissAiSummary,
+                        onOpenSource = onOpenAiSource,
+                        onCopy = onCopyAiSummary,
+                        modifier = Modifier.padding(horizontal = NivoraSpacing.Md, vertical = NivoraSpacing.Xs)
+                    )
+                }
             }
 
             // Viewport konten web (WAJIB solid, tidak transparan!)
@@ -238,22 +248,24 @@ fun BrowserWebViewScreen(
                         )
                     }
                     else -> {
-                        AndroidView(
-                            factory = {
-                                provideWebView(tab.id).also { wv ->
-                                    (wv.parent as? ViewGroup)?.removeView(wv)
-                                }
-                            },
-                            update = { view ->
-                                if (view.parent == null) {
-                                    view.layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        key(tab.id) {
+                            AndroidView(
+                                factory = {
+                                    provideWebView(tab.id).also { wv ->
+                                        (wv.parent as? ViewGroup)?.removeView(wv)
+                                    }
+                                },
+                                update = { view ->
+                                    if (view.parent == null) {
+                                        view.layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -267,8 +279,10 @@ fun BrowserWebViewScreen(
         ) {
             AnimatedVisibility(
                 visible = addressBarVisible,
-                enter = slideInVertically(spring()) { it / 2 } + fadeIn(spring()),
-                exit = slideOutVertically(spring()) { it / 2 } + fadeOut(spring())
+                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                    fadeIn(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
+                exit = slideOutVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)) { it / 2 } +
+                    fadeOut(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium))
             ) {
                 FloatingCompactAddressBar(
                     domain = domain.ifBlank { tab.title },

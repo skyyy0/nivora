@@ -14,11 +14,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -281,15 +289,62 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        val emphasizedDecel = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
+        val emphasizedAccel = remember { CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f) }
         AnimatedContent(
             targetState = destination,
             transitionSpec = {
-                (fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
-                    scaleIn(
-                        initialScale = 0.985f,
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                    )) togetherWith
-                    fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
+                val enteringTabSwitcher = targetState == AppDestination.TAB_SWITCHER
+                val leavingTabSwitcher = initialState == AppDestination.TAB_SWITCHER
+                val goingBackToBrowser = targetState == AppDestination.BROWSER && initialState != AppDestination.BROWSER
+
+                val transform = when {
+                    enteringTabSwitcher -> {
+                        (fadeIn(tween(240, easing = emphasizedDecel)) +
+                            scaleIn(
+                                initialScale = 0.94f,
+                                animationSpec = tween(280, easing = emphasizedDecel)
+                            )) togetherWith
+                            (fadeOut(tween(180, easing = emphasizedAccel)) +
+                                scaleOut(
+                                    targetScale = 1.03f,
+                                    animationSpec = tween(200, easing = emphasizedAccel)
+                                ))
+                    }
+                    leavingTabSwitcher && targetState == AppDestination.BROWSER -> {
+                        (fadeIn(tween(220, easing = emphasizedDecel)) +
+                            scaleIn(
+                                initialScale = 1.03f,
+                                animationSpec = tween(260, easing = emphasizedDecel)
+                            )) togetherWith
+                            (fadeOut(tween(170, easing = emphasizedAccel)) +
+                                scaleOut(
+                                    targetScale = 0.94f,
+                                    animationSpec = tween(190, easing = emphasizedAccel)
+                                ))
+                    }
+                    goingBackToBrowser -> {
+                        (slideInHorizontally(
+                            animationSpec = tween(280, easing = emphasizedDecel),
+                            initialOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() }
+                        ) + fadeIn(tween(220, easing = emphasizedDecel))) togetherWith
+                            (slideOutHorizontally(
+                                animationSpec = tween(240, easing = emphasizedAccel),
+                                targetOffsetX = { fullWidth -> (fullWidth * 0.22f).toInt() }
+                            ) + fadeOut(tween(180, easing = emphasizedAccel)))
+                    }
+                    else -> {
+                        (slideInHorizontally(
+                            animationSpec = tween(300, easing = emphasizedDecel),
+                            initialOffsetX = { fullWidth -> (fullWidth * 0.22f).toInt() }
+                        ) + fadeIn(tween(240, easing = emphasizedDecel))) togetherWith
+                            (slideOutHorizontally(
+                                animationSpec = tween(240, easing = emphasizedAccel),
+                                targetOffsetX = { fullWidth -> -(fullWidth * 0.10f).toInt() }
+                            ) + fadeOut(tween(160, easing = emphasizedAccel)))
+                    }
+                }
+                transform.using(SizeTransform(clip = false))
             },
             label = "screen_transition"
         ) { currentDestination ->
@@ -478,7 +533,19 @@ private fun NivoraAppRoot(vm: BrowserViewModel) {
             }
         }
 
-        if (omniboxVisible) {
+        AnimatedVisibility(
+            visible = omniboxVisible,
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                slideInVertically(
+                    animationSpec = tween(240, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)),
+                    initialOffsetY = { -it / 10 }
+                ),
+            exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                slideOutVertically(
+                    animationSpec = tween(180, easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)),
+                    targetOffsetY = { -it / 12 }
+                )
+        ) {
             OmniboxOverlay(
                 query = omniboxQuery,
                 activeEngine = vm.activeSearchEngine(),

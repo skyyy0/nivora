@@ -9,6 +9,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -94,8 +96,12 @@ fun onGoogleSignInClicked(
         onAuthError("Tidak dapat membuka Google Sign-In tanpa konteks Activity.")
         return
     }
+    val auth = FirebaseAvailability.authOrNull(context) ?: run {
+        onAuthError("Build ini belum memiliki konfigurasi google-services.json sehingga login Google belum aktif.")
+        return
+    }
     val clientId = resolveWebClientId(context) ?: run {
-        onAuthError("Konfigurasi Google Sign-In belum tersedia (google-services.json tidak ditemukan).")
+        onAuthError("Konfigurasi OAuth Google Sign-In belum lengkap (default_web_client_id tidak ditemukan).")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -107,11 +113,6 @@ fun onGoogleSignInClicked(
         try {
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val auth = FirebaseAvailability.authOrNull(context)
-                    ?: run {
-                        onAuthError("Layanan login Google belum aktif pada build ini.")
-                        return@launch
-                    }
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
@@ -121,6 +122,20 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credential available on device: ${e.message}", e)
+            onAuthError("Tidak ada akun Google tersedia. Tambahkan akun Google di perangkat atau cek SHA-1 di Firebase Console.")
+        } catch (e: GetCredentialException) {
+            Log.e(TAG, "Google Sign-In credential error: ${e.type} - ${e.message}", e)
+            val msg = e.message.orEmpty()
+            val friendly = when {
+                msg.contains("developer error", ignoreCase = true) || msg.contains("10:", ignoreCase = true) ->
+                    "Login Google ditolak: pastikan SHA-1 perangkat/APK sudah terdaftar di Firebase Console dan login Google aktif."
+                msg.contains("network", ignoreCase = true) ->
+                    "Koneksi internet bermasalah saat menghubungi Google."
+                else -> "Gagal masuk dengan Google (${e.localizedMessage ?: e.type})."
+            }
+            onAuthError(friendly)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -129,6 +144,10 @@ fun onGoogleSignInClicked(
         }
     }
 }
+
+/** Mengecek apakah APK ini sudah terkonfigurasi untuk login Google & Firebase. */
+fun isGoogleSignInConfigured(context: Context): Boolean =
+    FirebaseAvailability.isInitialized(context) && resolveWebClientId(context) != null
 
 /** Sign-out aman dalam NonCancellable agar listener dan credential state dibersihkan utuh. */
 fun signOutGoogle(

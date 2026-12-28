@@ -5,6 +5,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
@@ -39,6 +40,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
+import kotlin.math.abs
 
 /**
  * Implementasi WebView sistem (AndroidX WebKit) untuk BrowserEngine.
@@ -63,8 +65,11 @@ class WebKitEngine(
     private val desktopUserAgent: String =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
+    @Volatile
     private var activeDomain: String = ""
+    @Volatile
     private var lastLoadedUrl: String = ""
+    @Volatile
     private var pendingDirectInputUrl: String? = null
     private var attachedWebView: WebView? = null
     private val cookieManager: CookieManager = CookieManager.getInstance()
@@ -95,8 +100,18 @@ class WebKitEngine(
             settings.userAgentString = if (desktopMode) desktopUserAgent else mobileUserAgent
             cookieManager.setAcceptThirdPartyCookies(this, false)
 
+            // Akselerasi GPU eksplisit agar scroll & animasi web halus pada layar 90/120Hz
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            isVerticalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isScrollbarFadingEnabled = true
+
             setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                onScrollChanged(scrollY, scrollY - oldScrollY)
+                val delta = scrollY - oldScrollY
+                if (scrollY <= 48 || abs(delta) >= 6) {
+                    onScrollChanged(scrollY, delta)
+                }
             }
 
             setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
@@ -115,19 +130,32 @@ class WebKitEngine(
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     if (view == attachedWebView) {
-                        _state.value = _state.value.copy(
-                            progress = newProgress,
-                            loading = newProgress in 1..99,
-                            canGoBack = view?.canGoBack() ?: false,
-                            canGoForward = view?.canGoForward() ?: false
-                        )
+                        val isLoading = newProgress in 1..99
+                        val canBack = view?.canGoBack() ?: false
+                        val canFwd = view?.canGoForward() ?: false
+                        val cur = _state.value
+                        if (
+                            cur.progress != newProgress ||
+                            cur.loading != isLoading ||
+                            cur.canGoBack != canBack ||
+                            cur.canGoForward != canFwd
+                        ) {
+                            _state.value = cur.copy(
+                                progress = newProgress,
+                                loading = isLoading,
+                                canGoBack = canBack,
+                                canGoForward = canFwd
+                            )
+                        }
                     }
                 }
 
                 override fun onReceivedTitle(view: WebView?, title: String?) {
                     if (view == attachedWebView && !title.isNullOrBlank()) {
                         val currentUrl = view?.url.orEmpty()
-                        _state.value = _state.value.copy(title = title)
+                        if (_state.value.title != title) {
+                            _state.value = _state.value.copy(title = title)
+                        }
                         if (currentUrl.startsWith("http")) {
                             onPageCommitted(currentUrl, title)
                         }

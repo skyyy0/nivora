@@ -151,7 +151,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(NivoraSpacing.Md)
             ) {
                 if (updateInfo?.hasUpdate == true) {
-                    item {
+                    item(key = "update_banner", contentType = "banner") {
                         Surface(
                             shape = RoundedCornerShape(NivoraRadius.Card),
                             color = MaterialTheme.colorScheme.primaryContainer
@@ -177,7 +177,7 @@ fun SettingsScreen(
                 }
 
                 // Akun Google & Peran Terverifikasi
-                item {
+                item(key = "account_section", contentType = "section") {
                     SectionCard(title = "Akun & Sinkronisasi") {
                         if (currentUser == null) {
                             Text(
@@ -341,7 +341,7 @@ fun SettingsScreen(
                 }
 
                 // Proteksi Situs Judi (Prioritas 4)
-                item {
+                item(key = "gambling_section", contentType = "section") {
                     SectionCard(title = "Proteksi Situs Judi") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -422,7 +422,7 @@ fun SettingsScreen(
                 }
 
                 // Ruang Partner & Developer
-                item {
+                item(key = "partner_section", contentType = "section") {
                     SectionCard(title = "Akses Khusus & Iklan") {
                         SettingsNavRow(
                             icon = when (userRole) {
@@ -441,7 +441,7 @@ fun SettingsScreen(
                 }
 
                 // Pintasan Pustaka & Privasi
-                item {
+                item(key = "library_section", contentType = "section") {
                     SectionCard(title = "Pustaka & Privasi") {
                         SettingsNavRow(Icons.Rounded.Bookmark, "Bookmark", onOpenBookmarks)
                         SettingsNavRow(Icons.Rounded.History, "Riwayat", onOpenHistory)
@@ -452,7 +452,7 @@ fun SettingsScreen(
                 }
 
                 // Preferensi Tampilan
-                item {
+                item(key = "appearance_section", contentType = "section") {
                     SectionCard(title = "Tampilan") {
                         Text("Tema", style = MaterialTheme.typography.labelLarge)
                         Spacer(modifier = Modifier.height(NivoraSpacing.Xs))
@@ -512,7 +512,7 @@ fun SettingsScreen(
                 }
 
                 // Tentang Nivora & Identitas Pengembang skydev
-                item {
+                item(key = "about_section", contentType = "section") {
                     SectionCard(title = "Tentang Nivora") {
                         Text(
                             text = "Nivora Browser — Peramban mandiri dengan pencarian terintegrasi.",
@@ -556,7 +556,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(NivoraSpacing.Xxl)) }
+                item(key = "bottom_spacer", contentType = "spacer") { Spacer(modifier = Modifier.height(NivoraSpacing.Xxl)) }
             }
         }
     }
